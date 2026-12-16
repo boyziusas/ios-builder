@@ -1,0 +1,202 @@
+name: Build RezkaLT
+run-name: RezkaLT 2.2.25/97 v48
+
+# Push this file FIRST via the browser to:
+#   .github/workflows/rezka-build.yml
+# in the NEW empty public repo boyziusas/ios-builder, branch main.
+# (The GitHub connector returns 403 for workflow files.)
+# Then push .rezka-source/current/part-*.b64 batches, sha256.txt LAST.
+# The sha push triggers the build; workflow_dispatch also works.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".rezka-source/current/sha256.txt"
+      - ".github/workflows/rezka-build.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: rezka-build-main
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Guard - source parts present
+        id: guard
+        shell: bash
+        run: |
+          if [ -n "${{ hashFiles('.rezka-source/current/sha256.txt') }}" ] && [ -n "${{ hashFiles('.rezka-source/current/part-00.b64') }}" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "Source parts not pushed yet (workflow-first push); skipping build."
+          fi
+
+      - name: Select newest Xcode 26 and assert SDK 26
+        if: steps.guard.outputs.ready == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          XCODE_APP="$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -n 1)"
+          test -n "$XCODE_APP"
+          echo "DEVELOPER_DIR=$XCODE_APP/Contents/Developer" >> "$GITHUB_ENV"
+          export DEVELOPER_DIR="$XCODE_APP/Contents/Developer"
+          test -d "$DEVELOPER_DIR"
+          xcodebuild -version
+          SDK_VERSION="$(xcrun --sdk iphoneos --show-sdk-version)"
+          echo "iPhoneOS SDK: $SDK_VERSION"
+          case "$SDK_VERSION" in
+            26.*) ;;
+            *) echo "Expected iPhoneOS SDK 26.x, got $SDK_VERSION" >&2; exit 1 ;;
+          esac
+          sudo xcodebuild -license accept >/dev/null 2>&1 || true
+          sudo xcodebuild -runFirstLaunch >/dev/null 2>&1 || true
+
+      - name: Reconstruct source zip from base64 parts and verify sha256
+        if: steps.guard.outputs.ready == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import base64, hashlib, pathlib, re, sys
+          root = pathlib.Path(".rezka-source/current")
+          expected = (root / "sha256.txt").read_text().strip().split()[0]
+          parts = sorted(
+              root.glob("part-*.b64"),
+              key=lambda p: int(re.search(r"part-(\d+)\.b64$", p.name).group(1)),
+          )
+          if not parts:
+              sys.exit("no part-*.b64 files")
+          data = b""
+          for part in parts:  # numeric order, skip empty part-0000..0011
+              raw = part.read_bytes()
+              if not raw.strip():
+                  continue
+              data += base64.b64decode(re.sub(rb"\s+", b"", raw), validate=True)
+          actual = hashlib.sha256(data).hexdigest()
+          print(f"reconstructed {len(data)} bytes sha256={actual}")
+          if actual != expected:
+              sys.exit(f"sha256 mismatch: expected {expected}")
+          pathlib.Path("RezkaLT_2.2.25.zip").write_bytes(data)
+          PY
+
+      - name: Safe unzip
+        if: steps.guard.outputs.ready == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, pathlib, shutil, zipfile
+          dest = pathlib.Path("source").resolve()
+          dest.mkdir(exist_ok=True)
+          with zipfile.ZipFile("RezkaLT_2.2.25.zip") as zf:
+              bad = zf.testzip()
+              if bad is not None:
+                  raise SystemExit(f"zip CRC failure in {bad}")
+              for member in zf.infolist():
+                  target = (dest / member.filename).resolve()
+                  if target != dest and dest not in target.parents:
+                      raise SystemExit(f"unsafe zip member: {member.filename}")
+                  if member.is_dir():
+                      target.mkdir(parents=True, exist_ok=True)
+                  else:
+                      target.parent.mkdir(parents=True, exist_ok=True)
+                      with zf.open(member) as src, target.open("wb") as out:
+                          shutil.copyfileobj(src, out)
+          print("unzipped to", dest)
+          PY
+          test -f source/RezkaLT/build_unsigned_ipa.command
+          test -f source/__main__.py
+
+      - name: Local check diagnostic
+        if: steps.guard.outputs.ready == 'true'
+        shell: bash
+        run: |
+          set -uo pipefail
+          mkdir -p checks
+          python3 -u source/RezkaLT_2.2.25.zip 2>&1 | tee checks/local_check.log || \
+          python3 -u RezkaLT_2.2.25.zip 2>&1 | tee checks/local_check.log || true
+          echo "local_check is diagnostic in CI; gates below decide the build."
+
+      - name: Build unsigned IPA (all gates)
+        if: steps.guard.outputs.ready == 'true'
+        shell: bash
+        run: |
+          set -uo pipefail
+          mkdir -p artifacts checks
+          PROJECT="$PWD/source/RezkaLT"
+          REZKA_SKIP_DOWNLOAD_COPY=1 bash "$PROJECT/build_unsigned_ipa.command"
+          rc=$?
+          if [ -d "$PROJECT/output/checks" ]; then ditto "$PROJECT/output/checks" checks; fi
+          if [ -f "$PROJECT/output/build.log" ]; then cp "$PROJECT/output/build.log" checks/build.log; fi
+          exit "$rc"
+
+      - name: Verify IPA 2.2.25/97 unsigned minOS 26
+        if: steps.guard.outputs.ready == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          IPA="source/RezkaLT/output/RezkaLT_2.2.25_Unsigned.ipa"
+          test -s "$IPA"
+          python3 - "$IPA" <<'PY'
+          import plistlib, sys, zipfile
+          with zipfile.ZipFile(sys.argv[1]) as archive:
+              assert archive.testzip() is None, "IPA CRC failure"
+              names = archive.namelist()
+              info = plistlib.loads(archive.read("Payload/RezkaLT.app/Info.plist"))
+              assert info["CFBundleShortVersionString"] == "2.2.25", info
+              assert str(info["CFBundleVersion"]) == "97", info
+              min_os = str(info.get("MinimumOSVersion", ""))
+              assert min_os.startswith("26"), f"MinimumOSVersion {min_os!r} != 26.x"
+              exe = "Payload/RezkaLT.app/" + info["CFBundleExecutable"]
+              assert archive.getinfo(exe).file_size > 0
+              # Unsigned: no embedded provisioning profile / code signature seal.
+              assert not any(n.endswith("embedded.mobileprovision") for n in names), "provisioning profile present"
+              assert not any("/_CodeSignature/" in n for n in names), "code signature present"
+              ext = "Payload/RezkaLT.app/PlugIns/DownloadLiveActivity.appex/"
+              widget = plistlib.loads(archive.read(ext + "Info.plist"))
+              assert widget["CFBundleShortVersionString"] == "2.2.25"
+              assert str(widget["CFBundleVersion"]) == "97"
+          print("IPA verified: 2.2.25/97, unsigned, minOS 26")
+          PY
+          cp "$IPA" artifacts/RezkaLT_Unsigned.ipa
+          shasum -a 256 artifacts/RezkaLT_Unsigned.ipa | tee checks/ipa_sha256.txt
+
+      - uses: actions/upload-artifact@v4
+        if: steps.guard.outputs.ready == 'true'
+        with:
+          name: RezkaLT-Unsigned
+          path: artifacts/RezkaLT_Unsigned.ipa
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.guard.outputs.ready == 'true'
+        with:
+          name: RezkaLT-Checks
+          path: checks/
+          if-no-files-found: ignore
+
+      - name: Publish release v2.2.25-97 (clobber)
+        if: steps.guard.outputs.ready == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="v2.2.25-97"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" artifacts/RezkaLT_Unsigned.ipa --clobber
+          else
+            gh release create "$TAG" artifacts/RezkaLT_Unsigned.ipa \
+              --title "RezkaLT 2.2.25 (97) unsigned" \
+              --notes "Unsigned IPA built by GitHub Actions from .rezka-source/current parts. Install/sign with your usual tool; device test still required."
+          fi
