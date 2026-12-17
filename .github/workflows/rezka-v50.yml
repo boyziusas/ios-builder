@@ -42,11 +42,14 @@ jobs:
           if-no-files-found: ignore
       - name: Capture iOS 26 screens from isolated fixtures
         continue-on-error: true
-        timeout-minutes: 7
+        timeout-minutes: 17
         run: |
           cd project
           mkdir -p output/simulator
-          bash Tests/Simulator.sh 2>&1 | tee output/simulator/report.txt
+          runtime="$(xcrun simctl list runtimes -j | python3 -c 'import json,sys; print(max((r for r in json.load(sys.stdin)["runtimes"] if r["identifier"].startswith("com.apple.CoreSimulator.SimRuntime.iOS-26-") and r["isAvailable"]),key=lambda r:tuple(map(int,r["version"].split("."))))["identifier"])')"
+          echo "Simulator runtime $runtime"
+          xcrun simctl create "iPhone 15 Pro" com.apple.CoreSimulator.SimDeviceType.iPhone-15-Pro "$runtime" || echo "Using an installed simulator"
+          bash Tests/Simulator.sh 2>&1 | tee output/simulator/report.txt | awk '/Waiting on Data Migration|Migration Elapsed|Reason:Running plugin|Status=2,/ {if (++n % 120 != 0) next} {print; fflush()}'
           exit "${PIPESTATUS[0]}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
