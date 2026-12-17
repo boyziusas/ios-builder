@@ -1,0 +1,193 @@
+name: Build GTATor
+run-name: GTATor wrapper 1.0/1
+
+# Upload via signed-in browser to boyziusas/ios-builder main:
+#   .github/workflows/gtator-build.yml   (this file, FIRST)
+#   .gtator-source/current/part-00..11.b64 (one commit)
+#   .gtator-source/current/sha256.txt      (separate LAST commit = trigger)
+# Separate from RezkaLT: different workflow, source folder, artifacts,
+# release tag (gtator-v1). RezkaLT paths are never read or written here.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".gtator-source/current/sha256.txt"
+      - ".github/workflows/gtator-build.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: gtator-build-main
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Guard - GTATor source parts present
+        id: guard
+        shell: bash
+        run: |
+          if [ -n "${{ hashFiles('.gtator-source/current/sha256.txt') }}" ] && [ -n "${{ hashFiles('.gtator-source/current/part-00.b64') }}" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "GTATor parts not pushed yet (workflow-first push); skipping."
+          fi
+
+      - name: Select newest Xcode 26 and assert SDK 26
+        if: steps.guard.outputs.ready == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          XCODE_APP="$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -n 1)"
+          test -n "$XCODE_APP"
+          echo "DEVELOPER_DIR=$XCODE_APP/Contents/Developer" >> "$GITHUB_ENV"
+          export DEVELOPER_DIR="$XCODE_APP/Contents/Developer"
+          xcodebuild -version
+          SDK_VERSION="$(xcrun --sdk iphoneos --show-sdk-version)"
+          echo "iPhoneOS SDK: $SDK_VERSION"
+          case "$SDK_VERSION" in
+            26.*) ;;
+            *) echo "Expected iPhoneOS SDK 26.x, got $SDK_VERSION" >&2; exit 1 ;;
+          esac
+          sudo xcodebuild -license accept >/dev/null 2>&1 || true
+          sudo xcodebuild -runFirstLaunch >/dev/null 2>&1 || true
+
+      - name: Reconstruct GTATor source zip and verify sha256
+        if: steps.guard.outputs.ready == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import base64, hashlib, pathlib, re, sys
+          root = pathlib.Path(".gtator-source/current")
+          expected = (root / "sha256.txt").read_text().strip().split()[0]
+          parts = sorted(
+              root.glob("part-*.b64"),
+              key=lambda p: int(re.search(r"part-(\d+)\.b64$", p.name).group(1)),
+          )
+          if not parts:
+              sys.exit("no part-*.b64 files")
+          data = b""
+          for part in parts:
+              raw = part.read_bytes()
+              if not raw.strip():
+                  continue
+              data += base64.b64decode(re.sub(rb"\s+", b"", raw), validate=True)
+          actual = hashlib.sha256(data).hexdigest()
+          print(f"reconstructed {len(data)} bytes sha256={actual}")
+          if actual != expected:
+              sys.exit(f"sha256 mismatch: expected {expected}")
+          pathlib.Path("GTATor_source.zip").write_bytes(data)
+          PY
+
+      - name: Safe unzip
+        if: steps.guard.outputs.ready == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import pathlib, shutil, zipfile
+          dest = pathlib.Path("source-gtator").resolve()
+          dest.mkdir(exist_ok=True)
+          with zipfile.ZipFile("GTATor_source.zip") as zf:
+              bad = zf.testzip()
+              if bad is not None:
+                  raise SystemExit(f"zip CRC failure in {bad}")
+              for member in zf.infolist():
+                  target = (dest / member.filename).resolve()
+                  if target != dest and dest not in target.parents:
+                      raise SystemExit(f"unsafe zip member: {member.filename}")
+                  if member.is_dir():
+                      target.mkdir(parents=True, exist_ok=True)
+                  else:
+                      target.parent.mkdir(parents=True, exist_ok=True)
+                      with zf.open(member) as src, target.open("wb") as out:
+                          shutil.copyfileobj(src, out)
+          print("unzipped to", dest)
+          PY
+          test -f source-gtator/build_unsigned_ipa.command
+          test -f source-gtator/GTATor/GTATor.xcodeproj/project.pbxproj
+
+      - name: Local check
+        if: steps.guard.outputs.ready == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p checks
+          python3 source-gtator/Tools/local_check.py source-gtator 2>&1 | tee checks/local_check.log
+
+      - name: Build unsigned GTATor IPA
+        if: steps.guard.outputs.ready == 'true'
+        shell: bash
+        run: |
+          set -uo pipefail
+          mkdir -p artifacts checks
+          bash source-gtator/build_unsigned_ipa.command
+          rc=$?
+          if [ -f source-gtator/output/build.log ]; then cp source-gtator/output/build.log checks/build.log; fi
+          if [ -f source-gtator/checks/ipa_sha256.txt ]; then cp source-gtator/checks/ipa_sha256.txt checks/ipa_sha256.txt; fi
+          exit "$rc"
+
+      - name: Verify IPA 1.0/1 unsigned minOS 26
+        if: steps.guard.outputs.ready == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          IPA="source-gtator/output/GTATor_Unsigned.ipa"
+          test -s "$IPA"
+          python3 - "$IPA" <<'PY'
+          import plistlib, sys, zipfile
+          with zipfile.ZipFile(sys.argv[1]) as archive:
+              assert archive.testzip() is None, "IPA CRC failure"
+              names = archive.namelist()
+              info = plistlib.loads(archive.read("Payload/GTATor.app/Info.plist"))
+              assert info["CFBundleShortVersionString"] == "1.0", info
+              assert str(info["CFBundleVersion"]) == "1", info
+              min_os = str(info.get("MinimumOSVersion", ""))
+              assert min_os.startswith("26"), f"MinimumOSVersion {min_os!r} != 26.x"
+              exe = "Payload/GTATor.app/" + info["CFBundleExecutable"]
+              assert archive.getinfo(exe).file_size > 0
+              assert not any(n.endswith("embedded.mobileprovision") for n in names)
+              assert not any("/_CodeSignature/" in n for n in names)
+          print("IPA verified: GTATor 1.0/1, unsigned, minOS 26")
+          PY
+          cp "$IPA" artifacts/GTATor_Unsigned.ipa
+          shasum -a 256 artifacts/GTATor_Unsigned.ipa | tee checks/ipa_sha256.txt
+
+      - uses: actions/upload-artifact@v4
+        if: steps.guard.outputs.ready == 'true'
+        with:
+          name: GTATor-Unsigned
+          path: artifacts/GTATor_Unsigned.ipa
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.guard.outputs.ready == 'true'
+        with:
+          name: GTATor-Checks
+          path: checks/
+          if-no-files-found: ignore
+
+      - name: Publish release gtator-v1 (clobber)
+        if: steps.guard.outputs.ready == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="gtator-v1"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" artifacts/GTATor_Unsigned.ipa --clobber
+          else
+            gh release create "$TAG" artifacts/GTATor_Unsigned.ipa \
+              --title "GTATor wrapper 1.0 (1) unsigned" \
+              --notes "Personal unsigned WKWebView wrapper for gtator.com, built by GitHub Actions. Sign/install with your usual tool; device test still required."
+          fi
