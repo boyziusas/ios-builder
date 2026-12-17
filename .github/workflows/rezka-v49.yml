@@ -1,0 +1,42 @@
+name: RezkaLT clean
+run-name: RezkaLT 2.2.25/97 v49
+on:
+  push:
+    branches:
+      - "rezka-clean-v49"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ios:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Choose Xcode 26
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="$(find /Applications -maxdepth 1 -name 'Xcode_26*.app' -print | sort -V | tail -1)"
+          test -d "$sdk/Contents/Developer"
+          echo "DEVELOPER_DIR=$sdk/Contents/Developer" >> "$GITHUB_ENV"
+      - name: Regression tests and unsigned build
+        shell: bash
+        run: |
+          set -euo pipefail
+          unzip -q RezkaLT_v49_Source.zip -d project
+          cd project
+          bash Tools/build.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: RezkaLT_v49_Unsigned
+          path: project/output/RezkaLT_v49_Unsigned.ipa
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: failure()
+        with:
+          name: build-log
+          path: project/output/xcode.log
+          if-no-files-found: ignore
