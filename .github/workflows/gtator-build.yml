@@ -1,12 +1,12 @@
 name: Build GTATor
-run-name: GTATor v2 1.1/2
+run-name: GTATor v3 1.2/3
 
 # Upload via signed-in browser to boyziusas/ios-builder main:
 #   .github/workflows/gtator-build.yml   (this file, FIRST)
 #   .gtator-source/current/part-00..11.b64 (one commit)
 #   .gtator-source/current/sha256.txt      (separate LAST commit = trigger)
 # Separate from RezkaLT: different workflow, source folder, artifacts,
-# release tag (gtator-v2). RezkaLT paths are never read or written here.
+# release tag (gtator-v3). RezkaLT paths are never read or written here.
 
 on:
   push:
@@ -136,7 +136,7 @@ jobs:
           if [ -f source-gtator/checks/ipa_sha256.txt ]; then cp source-gtator/checks/ipa_sha256.txt checks/ipa_sha256.txt; fi
           exit "$rc"
 
-      - name: Verify IPA 1.1/2 unsigned minOS 26
+      - name: Verify IPA 1.2/3 unsigned minOS 26
         if: steps.guard.outputs.ready == 'true'
         shell: bash
         run: |
@@ -149,15 +149,15 @@ jobs:
               assert archive.testzip() is None, "IPA CRC failure"
               names = archive.namelist()
               info = plistlib.loads(archive.read("Payload/GTATor.app/Info.plist"))
-              assert info["CFBundleShortVersionString"] == "1.1", info
-              assert str(info["CFBundleVersion"]) == "2", info
+              assert info["CFBundleShortVersionString"] == "1.2", info
+              assert str(info["CFBundleVersion"]) == "3", info
               min_os = str(info.get("MinimumOSVersion", ""))
               assert min_os.startswith("26"), f"MinimumOSVersion {min_os!r} != 26.x"
               exe = "Payload/GTATor.app/" + info["CFBundleExecutable"]
               assert archive.getinfo(exe).file_size > 0
               assert not any(n.endswith("embedded.mobileprovision") for n in names)
               assert not any("/_CodeSignature/" in n for n in names)
-          print("IPA verified: GTATor 1.1/2, unsigned, minOS 26")
+          print("IPA verified: GTATor 1.2/3, unsigned, minOS 26")
           PY
           cp "$IPA" artifacts/GTATor_Unsigned.ipa
           shasum -a 256 artifacts/GTATor_Unsigned.ipa | tee checks/ipa_sha256.txt
@@ -176,18 +176,18 @@ jobs:
           path: checks/
           if-no-files-found: ignore
 
-      - name: Publish release gtator-v2 (clobber)
+      - name: Publish release gtator-v3 (clobber)
         if: steps.guard.outputs.ready == 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          TAG="gtator-v2"
+          TAG="gtator-v3"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" artifacts/GTATor_Unsigned.ipa --clobber
           else
             gh release create "$TAG" artifacts/GTATor_Unsigned.ipa \
-              --title "GTATor v2 1.1 (2) unsigned" \
+              --title "GTATor v3 1.2 (3) unsigned" \
               --notes "Personal unsigned WKWebView wrapper for gtator.com, built by GitHub Actions. Sign/install with your usual tool; device test still required."
           fi
