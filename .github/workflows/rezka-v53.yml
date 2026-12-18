@@ -1,0 +1,66 @@
+name: RezkaLT clean
+run-name: RezkaLT 2.2.25/97 v53
+on:
+  push:
+    branches:
+      - "rezka-clean-v53"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Choose Xcode 26
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="$(find /Applications -maxdepth 1 -name 'Xcode_26*.app' -print | sort -V | tail -1)"
+          test -d "$sdk/Contents/Developer"
+          echo "DEVELOPER_DIR=$sdk/Contents/Developer" >> "$GITHUB_ENV"
+      - name: Regression tests and unsigned build
+        shell: bash
+        run: |
+          set -euo pipefail
+          shasum -a 256 RezkaLT_v53_Source.zip
+          unzip -q RezkaLT_v53_Source.zip -d project
+          cd project
+          log="$RUNNER_TEMP/rezka.log"
+          bash Tools/build.sh > "$log" 2>&1 || {
+            grep -Ei 'error:|FAIL|Fatal|Assertion|ValueError|unexpected' "$log" | cut -c1-240 | tail -30 || true
+            tail -15 "$log" | cut -c1-250
+            exit 1
+          }
+          grep -E 'PASS |CHECKS_OK|IPA_OK|BUILD SUCCEEDED|Unsigned.ipa$' "$log" | cut -c1-180
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: RezkaLT_v53_Unsigned
+          path: project/output/RezkaLT_v53_Unsigned.ipa
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: failure()
+        with:
+          name: build-log
+          path: project/output/xcode.log
+          if-no-files-found: ignore
+      - name: Capture iOS 26 screens from isolated fixtures
+        continue-on-error: true
+        timeout-minutes: 17
+        run: |
+          cd project
+          mkdir -p output/simulator
+          runtime="$(xcrun simctl list runtimes -j | python3 -c 'import json,sys; print(max((r for r in json.load(sys.stdin)["runtimes"] if r["identifier"].startswith("com.apple.CoreSimulator.SimRuntime.iOS-26-") and r["isAvailable"]),key=lambda r:tuple(map(int,r["version"].split("."))))["identifier"])')"
+          echo "Simulator runtime $runtime"
+          xcrun simctl create "iPhone 15 Pro" com.apple.CoreSimulator.SimDeviceType.iPhone-15-Pro "$runtime" || echo "Using an installed simulator"
+          bash Tests/Simulator.sh 2>&1 | tee output/simulator/report.txt | awk '/Waiting on Data Migration|Migration Elapsed|Reason:Running plugin|Status=2,/ {if (++n % 120 != 0) next} {print; fflush()}'
+          exit "${PIPESTATUS[0]}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: simulator-checks
+          path: project/output/simulator/
+          if-no-files-found: ignore
