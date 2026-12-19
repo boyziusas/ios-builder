@@ -26,7 +26,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          echo "dcb13a8519c36fef9df66d86011030d59d66b8bcc8bd984dac28bbb6890b2bd0  RezkaLT_v54_Source.zip" | shasum -a 256 -c -
+          echo "db7d735cfecc89d9998e9d9edce92845601dbaaed1190a5e6f0853ab87f0f6ac  RezkaLT_v54_Source.zip" | shasum -a 256 -c -
           unzip -q RezkaLT_v54_Source.zip -d project
           cd project
           log="$RUNNER_TEMP/rezka.log"
