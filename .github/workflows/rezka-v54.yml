@@ -1,5 +1,5 @@
 name: RezkaLT clean
-run-name: RezkaLT 2.2.25/97 v55
+run-name: RezkaLT 2.2.25/97 v56
 on:
   push:
     branches:
@@ -26,7 +26,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          echo "2fd07526ed8124e00117263679ba98aec54812ee548cc5e166565cf90da2ef18  RezkaLT_v54_Source.zip" | shasum -a 256 -c -
+          echo "8c2ae80ec4f8690cb525cfd454141fc57064f81847f423abd9e11e1762b337ba  RezkaLT_v54_Source.zip" | shasum -a 256 -c -
           unzip -q RezkaLT_v54_Source.zip -d project
           cd project
           log="$RUNNER_TEMP/rezka.log"
