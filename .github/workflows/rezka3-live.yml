@@ -1,0 +1,45 @@
+name: Rezka LT 3 health
+run-name: Rezka LT 3 public catalog smoke test
+on:
+  push:
+    branches: [rezka-3-ios27]
+    paths: ['.github/workflows/rezka3-live.yml']
+permissions: {}
+jobs:
+  public:
+    runs-on: xcode-27
+    timeout-minutes: 5
+    steps:
+      - name: Catalog responses without credentials
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from urllib.request import urlopen, Request
+          from urllib.error import HTTPError, URLError
+          from concurrent.futures import ThreadPoolExecutor
+          import re, time
+          endpoints={
+            '8filmai':'https://8filmai.org/',
+            '8filmai-www':'https://www.8filmai.org/',
+            '8filmai-address':'https://176.97.124.32/',
+            'VisiFilmai':'https://www.visifilmai.lt/',
+            'Filmux':'https://filmux.to/',
+            'TinyZone':'https://www.tinyzone.is/',
+            'Ziuri':'https://45.12.2.7/',
+            'FilmaiTO':'https://45.134.173.63/',
+            'YouTube':'https://www.youtube.com/iframe_api',
+            'Apple-HLS':'https://devstreaming-cdn.apple.com/videos/streaming/examples/bipbop_4x3/bipbop_4x3_variant.m3u8',
+          }
+          def read(name):
+            start=time.monotonic()
+            try:
+              with urlopen(Request(endpoints[name]),timeout=9) as f:
+                html=f.read(2000000).decode('utf8', errors='ignore')
+                counts = [len(set(re.findall(p,html,re.I))) for p in (r'/(?:filmas|serialas|serialai)/[a-z0-9-]+/',r'/[0-9]+-[a-zA-Z0-9-]+\.html',r'/(?:movie|season)/[a-z0-9-]+/',r'#EXTM3U')]
+                return (name,f.status,'ms',int((time.monotonic()-start)*1000),'WP/DLE/Tiny/M3U',*counts)
+            except HTTPError as e: return name, 'HTTP', e.code
+            except URLError as e: return name, type(e.reason).__name__
+            except Exception as e: return name,type(e).__name__
+          with ThreadPoolExecutor(5) as pool:
+            for r in pool.map(read,endpoints): print('CATALOG',*r)
+          PY
