@@ -24,7 +24,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          echo "2055220bbf76644102d026dbc83f1badd14e99a31ab082177fd09211ae90d74c  RezkaLT_v58_Source.zip" | shasum -a 256 -c -
+          echo "e37c9caeeb23be0db544d1088ee3f57348abdbeeda4252233f98653c5ba39f83  RezkaLT_v58_Source.zip" | shasum -a 256 -c -
           unzip -q RezkaLT_v58_Source.zip -d project
           cd project
           bash Tools/build.sh
