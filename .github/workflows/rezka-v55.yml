@@ -1,34 +1,34 @@
-name: RezkaLT clean
-run-name: RezkaLT 2.2.25/97 v55
+name: RezkaLT iOS 27
+run-name: RezkaLT v55 · Xcode 27.2
 on:
   push:
-    branches:
-      - "rezka-clean-v55"
+    branches: [rezka-v55-ios27]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   ios:
-    runs-on: macos-26
-    timeout-minutes: 25
+    runs-on: xcode-27
+    timeout-minutes: 35
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Choose Xcode 26
-        shell: bash
+      - name: Verify Xcode and v55 source
         run: |
           set -euo pipefail
-          sdk="$(find /Applications -maxdepth 1 -name 'Xcode_26*.app' -print | sort -V | tail -1)"
-          test -d "$sdk/Contents/Developer"
-          echo "DEVELOPER_DIR=$sdk/Contents/Developer" >> "$GITHUB_ENV"
-      - name: Regression tests and unsigned build
-        shell: bash
-        run: |
-          set -euo pipefail
+          xcodebuild -version
+          sdk="$(xcrun --sdk iphoneos --show-sdk-version)"
+          echo "iPhoneOS SDK $sdk"
+          test "$sdk" = 27.2
           echo "49b22606c37456373c0e245b465bc9e98dd9bfd49152243da481cd8951b556c0  RezkaLT_v55_Source.zip" | shasum -a 256 -c -
           unzip -q RezkaLT_v55_Source.zip -d project
-          cd project
+      - name: Regression tests and Release IPA
+        working-directory: project
+        run: |
+          set -euo pipefail
           log="$RUNNER_TEMP/rezka.log"
           bash Tools/build.sh > "$log" 2>&1 || {
             grep -Ei 'error:|FAIL|Fatal|Assertion|ValueError|unexpected' "$log" | cut -c1-240 | tail -30 || true
@@ -36,31 +36,30 @@ jobs:
             exit 1
           }
           grep -E 'PASS |CHECKS_OK|IPA_OK|BUILD SUCCEEDED|Unsigned.ipa$' "$log" | cut -c1-180
+          cd output
+          mv RezkaLT_v55_Unsigned.ipa RezkaLT_v55_iOS27_Unsigned.ipa
+          unzip -p RezkaLT_v55_iOS27_Unsigned.ipa Payload/RezkaLT.app/Info.plist > built.plist
+          test "$(plutil -extract DTSDKName raw built.plist)" = iphoneos27.2
+          plutil -extract DTXcodeBuild raw built.plist
+          shasum -a 256 RezkaLT_v55_iOS27_Unsigned.ipa
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: RezkaLT_v55_Unsigned
-          path: project/output/RezkaLT_v55_Unsigned.ipa
+          name: RezkaLT_v55_iOS27_Unsigned
+          path: project/output/RezkaLT_v55_iOS27_Unsigned.ipa
           if-no-files-found: error
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: failure()
-        with:
-          name: build-log
-          path: project/output/xcode.log
-          if-no-files-found: ignore
-      - name: Capture iOS 26 screens from isolated fixtures
-        timeout-minutes: 17
+      - name: iOS 27.2 simulator checks
+        working-directory: project
+        timeout-minutes: 24
         run: |
-          set -o pipefail
-          cd project
+          set -euo pipefail
           mkdir -p output/simulator
-          runtime="$(xcrun simctl list runtimes -j | python3 -c 'import json,sys; print(max((r for r in json.load(sys.stdin)["runtimes"] if r["identifier"].startswith("com.apple.CoreSimulator.SimRuntime.iOS-26-") and r["isAvailable"]),key=lambda r:tuple(map(int,r["version"].split("."))))["identifier"])')"
-          echo "Simulator runtime $runtime"
-          xcrun simctl create "iPhone 15 Pro" com.apple.CoreSimulator.SimDeviceType.iPhone-15-Pro "$runtime" || echo "Using an installed simulator"
+          phone="$(xcrun simctl create 'RezkaLT 15 Pro' com.apple.CoreSimulator.SimDeviceType.iPhone-15-Pro com.apple.CoreSimulator.SimRuntime.iOS-27-2)"
+          echo "iPhone 15 Pro iOS 27.2 $phone"
+          sed -i '' -e "s/^phone=.*/phone=$phone/" -e 's/idle iOS 26/idle iOS 27/' Tests/Simulator.sh
           bash Tests/Simulator.sh 2>&1 | tee output/simulator/report.txt | awk '/Waiting on Data Migration|Migration Elapsed|Reason:Running plugin|Status=2,/ {if (++n % 120 != 0) next} {print; fflush()}'
-          exit "${PIPESTATUS[0]}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: simulator-checks
+          name: simulator-checks-ios27
           path: project/output/simulator/
           if-no-files-found: ignore
