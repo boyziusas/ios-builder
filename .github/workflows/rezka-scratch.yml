@@ -1,5 +1,5 @@
 name: RezkaLT Scratch iOS 27
-run-name: RezkaLT scratch1 · Xcode 27
+run-name: RezkaLT scratch2 · Xcode 27
 on:
   push:
     branches:
@@ -24,7 +24,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          echo "f6cd9273a3f0620d7c07fcda11a4bd7a4cdc70741489c4bda01d3cdf8f612c51  RezkaLT_scratch_Source.zip" | shasum -a 256 -c -
+          echo "8a59f237cf5427592d8216193af25f10c808f3c92cb0aa8618d7d0110edbcbbd  RezkaLT_scratch_Source.zip" | shasum -a 256 -c -
           unzip -q RezkaLT_scratch_Source.zip -d project
           cd project
           chmod +x Tools/build.sh Tests/Simulator.sh Tools/*.py
