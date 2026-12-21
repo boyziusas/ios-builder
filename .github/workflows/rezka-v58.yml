@@ -24,14 +24,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          echo "d2fcd4fdbfe81e8bfd37c1860c2be1b5db43c2f350cc7664b32146415b12f255  RezkaLT_v58_Source.zip" | shasum -a 256 -c -
+          echo "380c740429821311c7916681a9847385bb37d4cd8146275bf98f595065741f9c  RezkaLT_v58_Source.zip" | shasum -a 256 -c -
           unzip -q RezkaLT_v58_Source.zip -d project
           cd project
           bash Tools/build.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: RezkaLT_v59_iOS27_Unsigned
-          path: project/output/RezkaLT_v59_iOS27_Unsigned.ipa
+          path: project/output/Rezka LT.ipa
           if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: failure()
