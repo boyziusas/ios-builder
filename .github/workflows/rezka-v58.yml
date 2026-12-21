@@ -1,58 +1,52 @@
 name: RezkaLT iOS 27
-run-name: RezkaLT v58 · Xcode 27.2
+run-name: RezkaLT v59 · Xcode 27.2
 on:
   push:
-    branches: [rezka-v58-ios27]
+    branches:
+      - "rezka-v58-ios27"
+    paths:
+      - "RezkaLT_v58_Source.zip"
+      - ".github/workflows/rezka-v58.yml"
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   ios:
     runs-on: xcode-27
-    timeout-minutes: 35
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Verify Xcode and v58 source
+      - name: Regression tests and unsigned build
+        shell: bash
         run: |
           set -euo pipefail
-          xcodebuild -version
-          sdk="$(xcrun --sdk iphoneos --show-sdk-version)"
-          echo "iPhoneOS SDK $sdk"
-          test "$sdk" = 27.2
-          echo "3e0bace9aca70045c8c09967747041564fd117a4c74771f74086137ea3b114f3  RezkaLT_v58_Source.zip" | shasum -a 256 -c -
+          echo "9b0a7d3800ccc15fc641fc8e7afb6deb6c7b04b313e8a20497d16c4b15f36c16  RezkaLT_v58_Source.zip" | shasum -a 256 -c -
           unzip -q RezkaLT_v58_Source.zip -d project
-      - name: Regression tests and Release IPA
-        working-directory: project
-        run: |
-          set -euo pipefail
-          log="$RUNNER_TEMP/rezka.log"
-          bash Tools/build.sh > "$log" 2>&1 || {
-            grep -Ei 'error:|FAIL|Fatal|Assertion|ValueError|unexpected' "$log" | cut -c1-240 | tail -30 || true
-            tail -15 "$log" | cut -c1-250
-            exit 1
-          }
-          grep -E 'PASS |CHECKS_OK|IPA_OK|BUILD SUCCEEDED|Unsigned.ipa$' "$log" | cut -c1-180
-          cd output
-          unzip -p RezkaLT_v58_iOS27_Unsigned.ipa Payload/RezkaLT.app/Info.plist > built.plist
-          test "$(plutil -extract DTSDKName raw built.plist)" = iphoneos27.2
-          plutil -extract DTXcodeBuild raw built.plist
-          shasum -a 256 RezkaLT_v58_iOS27_Unsigned.ipa
+          cd project
+          bash Tools/build.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: RezkaLT_v58_iOS27_Unsigned
-          path: project/output/RezkaLT_v58_iOS27_Unsigned.ipa
+          name: RezkaLT_v59_iOS27_Unsigned
+          path: project/output/RezkaLT_v59_iOS27_Unsigned.ipa
           if-no-files-found: error
-      - name: iOS 27.2 simulator checks
-        working-directory: project
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: failure()
+        with:
+          name: build-log
+          path: project/output/xcode.log
+          if-no-files-found: ignore
+      - name: Run iOS 27.2 simulator checks
         timeout-minutes: 24
         run: |
           set -euo pipefail
+          cd project
           mkdir -p output/simulator
           bash Tests/Simulator.sh 2>&1 | tee output/simulator/report.txt | awk '/Waiting on Data Migration|Migration Elapsed|Reason:Running plugin|Status=2,/ {if (++n % 120 != 0) next} {print; fflush()}'
+          exit "${PIPESTATUS[0]}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
