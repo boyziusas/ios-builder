@@ -24,7 +24,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          echo "9514e9cc2a92c1c3f7d0e3c3ad31605ea5cb4bb0728e463fdc7dd415fdd36088  RezkaLT_v58_Source.zip" | shasum -a 256 -c -
+          echo "ba2cd9e588be02e07f32f3567d3ade443437c4eb05db94c24600af3117daea25  RezkaLT_v58_Source.zip" | shasum -a 256 -c -
           unzip -q RezkaLT_v58_Source.zip -d project
           cd project
           chmod +x Tools/build.sh Tests/Simulator.sh Tools/*.py Tests/*.py __main__.py
