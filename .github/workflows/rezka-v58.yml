@@ -1,5 +1,5 @@
 name: RezkaLT iOS 27
-run-name: RezkaLT v59 · Xcode 27.2
+run-name: RezkaLT v60 · Xcode 27.2
 on:
   push:
     branches:
@@ -24,14 +24,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          echo "6afd1683e875038157a6921b3a64c2a78007195c91ed1cd46bf0462b2e241b57  RezkaLT_v58_Source.zip" | shasum -a 256 -c -
+          echo "9514e9cc2a92c1c3f7d0e3c3ad31605ea5cb4bb0728e463fdc7dd415fdd36088  RezkaLT_v58_Source.zip" | shasum -a 256 -c -
           unzip -q RezkaLT_v58_Source.zip -d project
           cd project
           chmod +x Tools/build.sh Tests/Simulator.sh Tools/*.py Tests/*.py __main__.py
           bash Tools/build.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: RezkaLT_v59_iOS27_Unsigned
+          name: RezkaLT_v60_iOS27_Unsigned
           path: project/output/Rezka LT.ipa
           if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
