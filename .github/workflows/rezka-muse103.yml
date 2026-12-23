@@ -1,5 +1,5 @@
-name: Rezka LT Muse 108 fix-merge iOS 27
-run-name: Rezka LT Muse 3.0.7/108 fix+merge · Xcode 27.2
+name: Rezka LT Muse 109 artwork-airplay iOS 27
+run-name: Rezka LT Muse 3.0.8/109 artwork+airplay+audio · Xcode 27.2
 on:
   push:
     branches: [muse-rezka-103-ios27]
@@ -16,14 +16,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Verify Xcode and Muse 108 source
+      - name: Verify Xcode and Muse 109 source
         run: |
           set -euo pipefail
           xcodebuild -version
           sdk="$(xcrun --sdk iphoneos --show-sdk-version)"
           echo "iPhoneOS SDK $sdk"
           test "$sdk" = 27.2
-          echo "e3ccdf0149179246f540c765dd69657a1939da7e8a4121cd5cf7b30d8880113d  RezkaLT_muse103_Source.zip" | shasum -a 256 -c -
+          echo "40c1d4f24b0f4897e91bb15a1d3db40db2bd27b19c4e5ae8bf4cb3cac83a8550  RezkaLT_muse103_Source.zip" | shasum -a 256 -c -
           unzip -q RezkaLT_muse103_Source.zip -d project
       - name: Regression tests and Release IPA
         working-directory: project
@@ -37,16 +37,16 @@ jobs:
           }
           grep -E 'PASS |CHECKS_OK|IPA_OK|BUILD SUCCEEDED|Unsigned.ipa$' "$log" | cut -c1-180
           cd output
-          unzip -p RezkaLT_3.0.7_108_iOS27_Unsigned.ipa Payload/RezkaLT.app/Info.plist > built.plist
+          unzip -p RezkaLT_3.0.8_109_iOS27_Unsigned.ipa Payload/RezkaLT.app/Info.plist > built.plist
           test "$(plutil -extract DTSDKName raw built.plist)" = iphoneos27.2
           test "$(plutil -extract CFBundleDisplayName raw built.plist)" = "Rezka LT"
-          test "$(plutil -extract CFBundleShortVersionString raw built.plist)" = "3.0.7"
-          test "$(plutil -extract CFBundleVersion raw built.plist)" = "108"
-          shasum -a 256 RezkaLT_3.0.7_108_iOS27_Unsigned.ipa
+          test "$(plutil -extract CFBundleShortVersionString raw built.plist)" = "3.0.8"
+          test "$(plutil -extract CFBundleVersion raw built.plist)" = "109"
+          shasum -a 256 RezkaLT_3.0.8_109_iOS27_Unsigned.ipa
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: RezkaLT_muse103_iOS27_Unsigned
           path: |
-            project/output/RezkaLT_3.0.7_108_iOS27_Unsigned.ipa
+            project/output/RezkaLT_3.0.8_109_iOS27_Unsigned.ipa
             RezkaLT_muse103_Source.zip
           if-no-files-found: error
