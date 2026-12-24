@@ -23,7 +23,7 @@ jobs:
           sdk="$(xcrun --sdk iphoneos --show-sdk-version)"
           echo "iPhoneOS SDK $sdk"
           test "$sdk" = 27.2
-          echo "7dde05d5e8fe233f263b064eb12d7cce015b96ac7ff7223b1b65720d2f7000ed  RezkaLT_muse103_Source.zip" | shasum -a 256 -c -
+          echo "29d61c70b6094e81b6074fad8df00e302cf50316cbecb3b973d337d0828b3dcc  RezkaLT_muse103_Source.zip" | shasum -a 256 -c -
           unzip -q RezkaLT_muse103_Source.zip -d project
       - name: Regression tests and Release IPA
         working-directory: project
