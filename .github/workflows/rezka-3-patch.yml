@@ -17,7 +17,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Verify Xcode, unpack 3.0.15 source and apply the 3.0.16 patch
+      - name: Verify Xcode, unpack 3.0.15 source and apply the patches
         run: |
           set -euo pipefail
           xcodebuild -version
@@ -33,9 +33,20 @@ jobs:
             patch -p1 --batch < /tmp/rezka.patch
           fi
           cd ..
+          if [ -f .rezka-patch/delta.patch.gz.b64 ]; then
+            gunzip -c .rezka-patch/delta.patch.gz.b64 > /tmp/delta.patch
+            wc -c /tmp/delta.patch
+            cd project
+            if ! git apply --whitespace=nowarn /tmp/delta.patch; then
+              patch -p1 --batch < /tmp/delta.patch
+            fi
+            cd ..
+          fi
           test -f project/Core/Metadata.swift
           grep -q "Metadata.enrich" project/Core/Catalog.swift
           grep -q "glassContainer" project/App/CinemaHost.swift
+          grep -q 'MARKETING_VERSION="3.0.16"' project/Tools/project.py
+          grep -q 'RezkaLTRelease="116"' project/Tools/project.py
           shasum -a 256 RezkaLT_3_Source.zip
       - name: Regression tests and Release IPA
         working-directory: project
@@ -49,11 +60,13 @@ jobs:
           }
           grep -E 'PASS |CHECKS_OK|IPA_OK|BUILD SUCCEEDED|Unsigned.ipa$' "$log" | cut -c1-180
           cd output
-          unzip -p RezkaLT_3.0.15_115_iOS27_Unsigned.ipa Payload/RezkaLT.app/Info.plist > built.plist
+          ipa="$(ls RezkaLT_3.0.16_*_iOS27_Unsigned.ipa)"
+          unzip -p "$ipa" Payload/RezkaLT.app/Info.plist > built.plist
           test "$(plutil -extract DTSDKName raw built.plist)" = iphoneos27.2
-          shasum -a 256 RezkaLT_3.0.15_115_iOS27_Unsigned.ipa
+          test "$(plutil -extract CFBundleShortVersionString raw built.plist)" = 3.0.16
+          shasum -a 256 "$ipa"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: RezkaLT_3.0.16_115_iOS27_Unsigned
-          path: project/output/RezkaLT_3.0.15_115_iOS27_Unsigned.ipa
+          name: RezkaLT_3.0.16_116_iOS27_Unsigned
+          path: project/output/RezkaLT_3.0.16_116_iOS27_Unsigned.ipa
           if-no-files-found: error
