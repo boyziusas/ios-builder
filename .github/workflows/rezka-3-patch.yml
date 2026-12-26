@@ -26,7 +26,7 @@ jobs:
           test "$sdk" = 27.2
           rm -rf project
           unzip -q RezkaLT_3_Source.zip -d project
-          base64 -D -i .rezka-patch/rezka.patch.gz.b64 | gunzip > /tmp/rezka.patch
+          gunzip -c .rezka-patch/rezka.patch.gz.b64 > /tmp/rezka.patch
           wc -c /tmp/rezka.patch
           cd project
           if ! git apply --whitespace=nowarn /tmp/rezka.patch; then
