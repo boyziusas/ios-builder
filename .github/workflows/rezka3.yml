@@ -9,25 +9,26 @@ permissions:
   contents: read
 jobs:
   verify:
-    runs-on: macos-26
-    timeout-minutes: 12
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Swift regression and iOS type checks
+      - name: Swift core, video container and web player tests
         run: |
           set -euo pipefail
-          xcodebuild -version
-          shasum -a 256 RezkaLT_3_Source.zip
+          swiftc --version
+          sha256sum RezkaLT_3_Source.zip
           unzip -q RezkaLT_3_Source.zip -d project
           cd project
-          swiftc -swift-version 5 Core/*.swift App/MatroskaRemux.swift App/Theater.swift Tests/MockPlayback.swift Tests/Regression.swift -o "$RUNNER_TEMP/suite"
-          "$RUNNER_TEMP/suite"
+          node Tests/VidRiftBridge.cjs
           python3 Tests/Scenes.py "$RUNNER_TEMP/scenes"
-          cd "$RUNNER_TEMP/scenes"
-          sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
-          xcrun --sdk iphoneos swiftc -typecheck -target arm64-apple-ios26.0 -sdk "$sdk" -swift-version 5 -parse-as-library Core/*.swift App/*.swift
+          printf "import FoundationNetworking\n" > "$RUNNER_TEMP/extra.swift"
+          cat Core/MovieExtras.swift >> "$RUNNER_TEMP/extra.swift"
+          mv "$RUNNER_TEMP/extra.swift" Core/MovieExtras.swift
+          swiftc -swift-version 5 -j 3 -enable-batch-mode Core/*.swift App/MatroskaRemux.swift App/Theater.swift Tests/MockPlayback.swift Tests/Regression.swift -o "$RUNNER_TEMP/suite"
+          stdbuf -oL "$RUNNER_TEMP/suite"
   ios:
     if: github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[verify only]')
     runs-on: xcode-27
