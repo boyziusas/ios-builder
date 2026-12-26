@@ -3,14 +3,14 @@ run-name: Rezka LT 3.0.16 · Xcode 27.2
 on:
   push:
     branches: [rezka-3-ios27]
-    paths: ['.rezka-patch/rezka.patch']
+    paths: ['.rezka-patch/**']
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   ios:
     runs-on: xcode-27
-    timeout-minutes: 35
+    timeout-minutes: 40
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
@@ -26,9 +26,16 @@ jobs:
           test "$sdk" = 27.2
           rm -rf project
           unzip -q RezkaLT_3_Source.zip -d project
-          (cd project && git apply --whitespace=nowarn ../.rezka-patch/rezka.patch)
+          base64 -D -i .rezka-patch/rezka.patch.gz.b64 | gunzip > /tmp/rezka.patch
+          wc -c /tmp/rezka.patch
+          cd project
+          if ! git apply --whitespace=nowarn /tmp/rezka.patch; then
+            patch -p1 --batch < /tmp/rezka.patch
+          fi
+          cd ..
           test -f project/Core/Metadata.swift
           grep -q "Metadata.enrich" project/Core/Catalog.swift
+          grep -q "glassContainer" project/App/CinemaHost.swift
           shasum -a 256 RezkaLT_3_Source.zip
       - name: Regression tests and Release IPA
         working-directory: project
