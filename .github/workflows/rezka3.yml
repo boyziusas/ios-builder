@@ -24,10 +24,16 @@ jobs:
           cd project
           node Tests/VidRiftBridge.cjs
           python3 Tests/Scenes.py "$RUNNER_TEMP/scenes"
-          printf "import FoundationNetworking\n" > "$RUNNER_TEMP/extra.swift"
-          cat Core/MovieExtras.swift >> "$RUNNER_TEMP/extra.swift"
-          mv "$RUNNER_TEMP/extra.swift" Core/MovieExtras.swift
-          swiftc -swift-version 5 -j 3 -enable-batch-mode Core/*.swift App/MatroskaRemux.swift App/Theater.swift Tests/MockPlayback.swift Tests/Regression.swift -o "$RUNNER_TEMP/suite"
+          # Supply Apple-only file scope methods for the test fixtures on Linux.
+          cat > "$RUNNER_TEMP/FixtureScope.swift" <<'SWIFT'
+          @_exported import FoundationNetworking
+          import Foundation
+          extension URL {
+            func startAccessingSecurityScopedResource() -> Bool { false }
+            func stopAccessingSecurityScopedResource() {}
+          }
+          SWIFT
+          swiftc -swift-version 5 -j 3 -enable-batch-mode "$RUNNER_TEMP/FixtureScope.swift" Core/*.swift App/MatroskaRemux.swift App/Theater.swift Tests/MockPlayback.swift Tests/Regression.swift -o "$RUNNER_TEMP/suite"
           stdbuf -oL "$RUNNER_TEMP/suite"
   ios:
     if: github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[verify only]')
