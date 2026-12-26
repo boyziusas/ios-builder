@@ -33,7 +33,7 @@ jobs:
             func stopAccessingSecurityScopedResource() {}
           }
           SWIFT
-          swiftc -swift-version 5 -j 3 -enable-batch-mode "$RUNNER_TEMP/FixtureScope.swift" Core/*.swift App/MatroskaRemux.swift App/Theater.swift Tests/MockPlayback.swift Tests/Regression.swift -o "$RUNNER_TEMP/suite"
+          swiftc -swift-version 5 -whole-module-optimization -Onone "$RUNNER_TEMP/FixtureScope.swift" Core/*.swift App/MatroskaRemux.swift App/Theater.swift Tests/MockPlayback.swift Tests/Regression.swift -o "$RUNNER_TEMP/suite"
           stdbuf -oL "$RUNNER_TEMP/suite"
   ios:
     if: github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[verify only]')
