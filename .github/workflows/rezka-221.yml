@@ -1,0 +1,22 @@
+name: RezkaLT 221
+on:
+  push:
+    branches: [muse-rezka-221]
+jobs:
+  build:
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unzip source
+        run: unzip -q RezkaLT_221_Source.zip -d src
+      - name: Build IPA
+        run: |
+          cd src
+          xcodebuild -project RezkaLT.xcodeproj -scheme RezkaLT -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/RezkaLT.app Payload/
+          zip -qry "../Rezka LT.ipa" Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RezkaLT_221_Unsigned
+          path: Rezka LT.ipa
