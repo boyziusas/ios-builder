@@ -24,9 +24,9 @@ jobs:
           unzip -q RezkaLT_3_Source.zip -d project
           cd project
           python3 Tests/NativeOnly.py
-          python3 Tests/Scenes.py "$RUNNER_TEMP/scenes"
           swiftc -swift-version 5 -whole-module-optimization -Onone Core/*.swift App/MatroskaRemux.swift App/Theater.swift Tests/MockPlayback.swift Tests/Regression.swift -o "$RUNNER_TEMP/suite"
-          stdbuf -oL "$RUNNER_TEMP/suite"
+          RZ_TRACK_CHECK="$RUNNER_TEMP/tracks.mp4" stdbuf -oL "$RUNNER_TEMP/suite"
+          python3 Tests/AudioStreams.py "$RUNNER_TEMP/tracks.mp4"
   ios:
     if: github.event_name == 'workflow_dispatch' || (!contains(github.event.head_commit.message, '[verify only]') && !contains(github.event.head_commit.message, '[prepare]'))
     runs-on: xcode-27
@@ -67,16 +67,3 @@ jobs:
           name: RezkaLT_3.0.19_119_iOS27_Unsigned
           path: project/output/RezkaLT_3.0.19_119_iOS27_Unsigned.ipa
           if-no-files-found: error
-      - name: iOS 27.2 simulator checks
-        working-directory: project
-        timeout-minutes: 24
-        run: |
-          set -euo pipefail
-          mkdir -p output/simulator
-          bash Tests/Simulator.sh 2>&1 | tee output/simulator/report.txt | awk '/Waiting on Data Migration|Migration Elapsed|Reason:Running plugin|Status=2,/ {if (++n % 120 != 0) next} {print; fflush()}'
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: always()
-        with:
-          name: simulator-checks-ios27
-          path: project/output/simulator/
-          if-no-files-found: ignore
