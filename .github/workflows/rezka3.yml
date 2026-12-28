@@ -1,5 +1,5 @@
-name: Rezka LT 3.0.19 iOS 27
-run-name: Rezka LT 3.0.19 · Xcode 27.2
+name: Rezka LT 3.0.20 iOS 27
+run-name: Rezka LT 3.0.20 · Xcode 27.2
 on:
   push:
     branches: [rezka-3-ios27]
@@ -58,12 +58,25 @@ jobs:
           }
           grep -E 'PASS |CHECKS_OK|IPA_OK|BUILD SUCCEEDED|Unsigned.ipa$' "$log" | cut -c1-180
           cd output
-          unzip -p RezkaLT_3.0.19_119_iOS27_Unsigned.ipa Payload/RezkaLT.app/Info.plist > built.plist
+          unzip -p RezkaLT_3.0.20_120_iOS27_Unsigned.ipa Payload/RezkaLT.app/Info.plist > built.plist
           test "$(plutil -extract DTSDKName raw built.plist)" = iphoneos27.2
           plutil -extract DTXcodeBuild raw built.plist
-          shasum -a 256 RezkaLT_3.0.19_119_iOS27_Unsigned.ipa
+          shasum -a 256 RezkaLT_3.0.20_120_iOS27_Unsigned.ipa
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: RezkaLT_3.0.19_119_iOS27_Unsigned
-          path: project/output/RezkaLT_3.0.19_119_iOS27_Unsigned.ipa
+          name: RezkaLT_3.0.20_120_iOS27_Unsigned
+          path: project/output/RezkaLT_3.0.20_120_iOS27_Unsigned.ipa
           if-no-files-found: error
+
+      - name: Individual AVPlayer checks on macOS
+        if: always() && !cancelled()
+        working-directory: project
+        timeout-minutes: 7
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/routes.log"
+          xcrun --sdk macosx swiftc -swift-version 5 -target "$(uname -m)-apple-macos26.0" -whole-module-optimization -Onone Core/*.swift App/Resolver.swift App/ProviderStreams.swift Tests/Routes.swift -o "$RUNNER_TEMP/routes" > "$log" 2>&1 || {
+            grep 'error:' "$log" | cut -c1-220 | head -22
+            exit 1
+          }
+          "$RUNNER_TEMP/routes" 2>"$RUNNER_TEMP/routes-stderr.log"
