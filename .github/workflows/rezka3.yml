@@ -1,5 +1,5 @@
-name: Rezka LT 4.0.0 iOS 27
-run-name: Rezka LT 4.0.0 · Xcode 27.2
+name: Rezka LT 4.0.1 iOS 27
+run-name: Rezka LT 4.0.1 · Xcode 27.2
 on:
   push:
     branches: [rezka-3-ios27]
@@ -37,7 +37,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Verify Xcode and 4.0 source
+      - name: Verify Xcode and 4.0.1 source
         run: |
           set -euo pipefail
           xcodebuild -version
@@ -58,13 +58,13 @@ jobs:
           }
           grep -E 'PASS |CHECKS_OK|IPA_OK|BUILD SUCCEEDED|Unsigned.ipa$' "$log" | cut -c1-180
           cd output
-          unzip -p RezkaLT_4.0.0_121_iOS27_Unsigned.ipa Payload/RezkaLT.app/Info.plist > built.plist
+          unzip -p RezkaLT_4.0.1_122_iOS27_Unsigned.ipa Payload/RezkaLT.app/Info.plist > built.plist
           test "$(plutil -extract DTSDKName raw built.plist)" = iphoneos27.2
           plutil -extract DTXcodeBuild raw built.plist
-          shasum -a 256 RezkaLT_4.0.0_121_iOS27_Unsigned.ipa
+          shasum -a 256 RezkaLT_4.0.1_122_iOS27_Unsigned.ipa
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: RezkaLT_4.0.0_121_iOS27_Unsigned
-          path: project/output/RezkaLT_4.0.0_121_iOS27_Unsigned.ipa
+          name: RezkaLT_4.0.1_122_iOS27_Unsigned
+          path: project/output/RezkaLT_4.0.1_122_iOS27_Unsigned.ipa
           if-no-files-found: error
 
