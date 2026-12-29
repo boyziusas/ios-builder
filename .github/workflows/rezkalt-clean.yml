@@ -1,0 +1,56 @@
+name: RezkaLT Clean iOS
+run-name: RezkaLT Clean 1.0 · unsigned iPhoneOS
+on:
+  push:
+    branches: [rezkalt-clean-1]
+    paths: [RezkaLT_Clean_1.0_Source.zip, .github/workflows/rezkalt-clean.yml]
+permissions:
+  contents: read
+jobs:
+  ipa:
+    runs-on: xcode-27
+    timeout-minutes: 20
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: RezkaLT_Clean_1.0_Source.zip
+          sparse-checkout-cone-mode: false
+      - name: Check Clean source and SDK
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          echo 'dbf23d79c27f2475ec4553907e3718c159470a8f6af39958104ade079e8200bd  RezkaLT_Clean_1.0_Source.zip' | shasum -a 256 -c -
+          unzip -q RezkaLT_Clean_1.0_Source.zip -d project
+      - name: Compile device Release and validate unsigned IPA
+        working-directory: project/RezkaLT_Clean
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/clean-build.log"
+          bash ./build-unsigned.sh > "$log" 2>&1 || {
+            grep -Ei 'error:|failed|fatal' "$log" | cut -c1-300 | tail -30 || true
+            tail -15 "$log" | cut -c1-250
+            exit 1
+          }
+          grep 'BUILD SUCCEEDED' "$log"
+          ipa=RezkaLT_Clean_1.0_Unsigned.ipa
+          unzip -tq "$ipa"
+          unzip -q "$ipa" -d checked
+          app=checked/Payload/RezkaLT.app
+          test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = lt.rezkalt.clean
+          test "$(plutil -extract DTPlatformName raw "$app/Info.plist")" = iphoneos
+          plutil -extract DTSDKName raw "$app/Info.plist"
+          xcrun lipo -verify_arch arm64 "$app/RezkaLT"
+          test ! -e "$app/embedded.mobileprovision"
+          test ! -e "$app/_CodeSignature"
+          if codesign -d "$app/RezkaLT" 2>/dev/null; then exit 1; fi
+          shasum -a 256 "$ipa"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: RezkaLT_Clean_1.0_Unsigned
+          path: project/RezkaLT_Clean/RezkaLT_Clean_1.0_Unsigned.ipa
+          if-no-files-found: error
+          compression-level: 0
