@@ -1,0 +1,51 @@
+name: RezkaLT 4.0.2 (123) iOS 27 unsigned
+on:
+  push:
+    branches: [rezkalt-402]
+    paths:
+      - 'RezkaLT_4.0.2_123_Source.zip'
+      - '.github/workflows/rezkalt-402.yml'
+permissions:
+  contents: read
+jobs:
+  ios:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: RezkaLT_4.0.2_123_Source.zip
+          sparse-checkout-cone-mode: false
+      - name: Check sources and select iPhoneOS SDK
+        run: |
+          set -euo pipefail
+          shasum -a 256 RezkaLT_4.0.2_123_Source.zip
+          unzip -tq RezkaLT_4.0.2_123_Source.zip
+          unzip -q RezkaLT_4.0.2_123_Source.zip -d project
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+      - name: Test, build and verify unsigned arm64 IPA
+        working-directory: project
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/rezka402.log"
+          bash Tools/build.sh > "$log" 2>&1 || {
+            grep -Ei 'error:|failed|fatal|assertion|traceback' "$log" | cut -c1-350 | tail -35 || true
+            tail -15 "$log" | cut -c1-300
+            exit 1
+          }
+          grep -c '^PASS' "$log" || true
+          grep -E 'BUILD SUCCEEDED|IPA_OK|PiP|direct programme|poster outside|artwork publication|.ipa$' "$log" | cut -c1-250 | tail -16
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: RezkaLT_4.0.2_123_iOS27_Unsigned
+          path: project/output/RezkaLT_4.0.2_123_iOS27_Unsigned.ipa
+          if-no-files-found: error
+          compression-level: 0
+      - name: Test imported video, tile and Now Playing on iPhone 15 Pro simulator
+        working-directory: project
+        timeout-minutes: 7
+        run: bash Tests/CoverSmoke.sh
