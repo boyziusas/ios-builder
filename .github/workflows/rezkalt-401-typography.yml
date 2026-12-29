@@ -1,0 +1,50 @@
+name: RezkaLT 4.0.1 (122) · typography · Xcode 27.2
+on:
+  push:
+    branches: [rezkalt-401-typography]
+    paths: [RezkaLT_4.0.1_122_Typography_Source.zip]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 20
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: RezkaLT_4.0.1_122_Typography_Source.zip
+          sparse-checkout-cone-mode: false
+      - name: Compile original 4.0.1 (122), package and validate unsigned IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          src=RezkaLT_4.0.1_122_Typography_Source.zip
+          echo "c3edc8af05fd924dc0dc0079537e8d5612ec00851c6107854c48456756ebdf14  $src" | shasum -a 256 -c -
+          unzip -tq "$src"
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          unzip -q "$src" -d "$tmp/project"
+          cd "$tmp/project"
+          xcodebuild -version
+          test "$(xcrun --sdk iphoneos --show-sdk-version)" = '27.2'
+          log="$tmp/xcode.log"
+          xcodebuild -project RezkaLT.xcodeproj -target RezkaLT -configuration Release -sdk iphoneos ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" CONFIGURATION_BUILD_DIR="$tmp/build" OBJROOT="$tmp/obj" SYMROOT="$tmp/sym" build > "$log" 2>&1 || { grep -E 'error:|failed|fatal' "$log" | tail -25; tail -12 "$log"; exit 1; }
+          grep 'BUILD SUCCEEDED' "$log"
+          mkdir -p "$tmp/Payload"
+          ditto "$tmp/build/RezkaLT.app" "$tmp/Payload/RezkaLT.app"
+          app="$tmp/Payload/RezkaLT.app"
+          if codesign -dv "$app" >/dev/null 2>&1; then codesign --remove-signature "$app"; fi
+          dest="$GITHUB_WORKSPACE/RezkaLT_4.0.1_122_Typography_iOS27_Unsigned.ipa"
+          (cd "$tmp" && /usr/bin/zip -qry "$dest" Payload)
+          python3 Tools/verify.py "$dest"
+          shasum -a 256 "$dest"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: RezkaLT_4.0.1_122_Typography_iOS27_Unsigned
+          path: RezkaLT_4.0.1_122_Typography_iOS27_Unsigned.ipa
+          if-no-files-found: error
+          compression-level: 0
