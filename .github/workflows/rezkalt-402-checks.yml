@@ -1,0 +1,35 @@
+name: RezkaLT 4.0.2 offline Swift checks
+on:
+  push:
+    branches: [rezkalt-402]
+    paths:
+      - 'RezkaLT_4.0.2_123_Source.zip'
+      - '.github/workflows/rezkalt-402-checks.yml'
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: RezkaLT_4.0.2_123_Source.zip
+          sparse-checkout-cone-mode: false
+      - name: Parse application and simulator targets
+        run: |
+          set -euo pipefail
+          shasum -a 256 RezkaLT_4.0.2_123_Source.zip
+          unzip -q RezkaLT_4.0.2_123_Source.zip -d project
+          cd project
+          python3 Tools/project.py
+          python3 Tests/NativeOnly.py
+          swiftc -frontend -parse -swift-version 5 Core/*.swift App/*.swift Tests/CoverSmoke.swift
+      - name: Run offline regression fixtures and verify audio tracks
+        working-directory: project
+        run: |
+          set -euo pipefail
+          swiftc -swift-version 5 Core/*.swift App/MatroskaRemux.swift App/Theater.swift Tests/MockPlayback.swift Tests/Regression.swift -o "$RUNNER_TEMP/suite"
+          RZ_TRACK_CHECK="$RUNNER_TEMP/tracks.mp4" "$RUNNER_TEMP/suite"
+          python3 Tests/AudioStreams.py "$RUNNER_TEMP/tracks.mp4"
