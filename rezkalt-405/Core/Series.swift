@@ -107,6 +107,7 @@ extension Work {
 
   func merged(with other: Work) -> Work {
     var item = self
+    if item.listingURL == nil { item.listingURL = other.listingURL }
     var links = item.otherListings ?? []
     for url in [other.listingURL].compactMap({ $0 }) + (other.otherListings ?? [])
     where url != item.listingURL && !links.contains(url) {

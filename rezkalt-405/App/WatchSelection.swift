@@ -389,7 +389,7 @@ struct DownloadPicker: View {
       }
       return
     }
-    guard let episode else { issue = .missing; return }
+    guard let episode else { issue = .unavailable; return }
     loading = true
     Task {
       do {

@@ -96,7 +96,12 @@ enum IndependentCatalog {
         }
         let slug = url.deletingPathExtension().lastPathComponent.split(separator:"-").dropFirst().joined(separator:" ")
         var title = TitleSanitizer.clean(name ?? slug.capitalized)
-        guard TitleSanitizer.plausible(title) else { continue }
+        if !TitleSanitizer.plausible(title) {
+          // Never drop a real listing: fall back to the slug title so the
+          // resolver can still match it; sanitizer is for display quality.
+          title = slug.capitalized
+          guard !title.isEmpty else { continue }
+        }
         let year = row[2].take(#"data-text=['"]((?:19|20)\d{2})['"]"#) ?? title.take(#"\(((?:19|20)\d{2})\)"#)
           ?? row[2].inside("th-year|short-year|year")?.plain.take(#"^((?:19|20)\d{2})$"#)
           ?? row[1].attr("title")?.take(#"\(((?:19|20)\d{2})\)"#)

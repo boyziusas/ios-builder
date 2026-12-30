@@ -225,7 +225,7 @@ actor Catalog {
         }
       }
       if let partial { return .success(partial) }
-      return .failure(failures.contains(.missing) ? .missing : (failures.first(where: { $0 != .offline }) ?? failures.first ?? .page))
+      return .failure(failures.allSatisfy { $0 == .missing } && !failures.isEmpty ? .missing : (failures.first(where: { $0 != .offline && $0 != .missing }) ?? failures.first ?? .page))
     }
     try Task.checkCancellation()
     switch result {
@@ -551,6 +551,11 @@ actor Catalog {
   private func rawDetails(_ work: Work, force: Bool = false) async throws -> Record {
     if !fixture && work.listingURL.map(CatalogRoute.live) != true {
       guard !work.path.hasPrefix("local/") else { throw Problem.missing }
+      if let live = (work.otherListings ?? []).first(where: CatalogRoute.live) {
+        var promoted = work
+        promoted.listingURL = live
+        return try await rawDetails(promoted, force: force)
+      }
       var candidate:Work?
       for await row in smartSearch(work.showName) {
         if let match = row.items.first(where: { hit in

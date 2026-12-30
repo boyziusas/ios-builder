@@ -50,15 +50,28 @@ extension Deadline {
       for worker in workers { worker.cancel() }
     }
     var remaining = workers.count
-    var best = Problem.stream
+    var best: Problem?
     for await event in events {
       try Task.checkCancellation()
       switch event {
       case .success(let output): return output
       case .failure(let issue):
-        if best == .stream || issue == .verification || (issue == .blocked && best != .verification) { best = issue }
+        // .missing is the weakest signal: report it only when every
+        // candidate said missing; any other failure is more actionable.
+        let rank: (Problem) -> Int = { problem in
+          switch problem {
+          case .verification: return 6
+          case .blocked: return 5
+          case .offline, .timeout, .unavailable: return 4
+          case .page: return 3
+          case .stream: return 2
+          case .missing: return 0
+          default: return 1
+          }
+        }
+        if best == nil || rank(issue) > rank(best!) { best = issue }
         remaining -= 1
-        if remaining == 0 { throw best }
+        if remaining == 0 { throw best ?? .stream }
       }
     }
     throw CancellationError()

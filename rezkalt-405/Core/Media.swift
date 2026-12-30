@@ -267,11 +267,12 @@ enum Filmux {
 
     static func queries(for work:Work) -> [String] {
         let names = Visi.titles(work)
-        let numbered = work.series ? names.prefix(1).map { "\($0) \(work.seasonNumber ?? 1) sezonas" } : []
+        let numbered = work.series ? names.map { "\($0) \(work.seasonNumber ?? 1) sezonas" } : []
+        let plain = work.title.contains(" / ") ? [] : [work.title]
         var seen = Set<String>()
-        return Array((numbered + [work.title] + names).filter {
+        return Array((numbered + plain + names).filter {
             !$0.isEmpty && seen.insert(SeasonTitle.key($0)).inserted
-        }.prefix(4))
+        }.prefix(6))
     }
 
     static func searchURL(_ name: String, at home: URL = home) -> URL? {

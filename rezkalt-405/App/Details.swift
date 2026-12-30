@@ -381,7 +381,7 @@ private struct DetailPage: View {
           WatchQuality(
             alternative:otherServer?.label, facts:facts, server:source?.serverLabel ?? prefs.server.label,
             automatic:prefs.server == .auto, season:current.series ? (current.seasonNumber ?? 1) : nil, number:selected,
-            ready:prepared?.0 == key.id && prepared?.3 == prefs.server && !probing, issue:probeProblem ?? (!busy && episode == nil ? (problem ?? .missing) : nil),
+            ready:prepared?.0 == key.id && prepared?.3 == prefs.server && !probing, issue:probeProblem ?? (!busy && episode == nil ? (problem ?? .unavailable) : nil),
             voice:$sheetVoice, back:{
               backToServers = true
               qualityOpen = false
@@ -681,8 +681,17 @@ private struct DetailPage: View {
       }
     } catch {
       guard id == key.id, generation == probeGeneration, !Task.isCancelled else { return }
+      let issue = Problem.classify(error)
+      // A manually chosen server that has no match must not dead-end the
+      // user when the scan already found the title on another server.
+      if requested != .auto, [.missing,.stream,.page].contains(issue),
+         let fallback = scan.available.first(where: { $0 != requested }) {
+        probing = true
+        selectServer(fallback)
+        return
+      }
       probing = false
-      probeProblem = Problem.classify(error)
+      probeProblem = issue
     }
   }
 }
