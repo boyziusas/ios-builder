@@ -1,0 +1,69 @@
+# RezkaLT 4.0.5 (126) unsigned IPA builds on Codemagic.
+# Source layout matches the GitHub workflow: unzip the 4.0.4 source archive,
+# overlay the rezkalt-405/ tree, then build. Manual trigger only, so pushes
+# do not burn free build minutes.
+workflows:
+  rezkalt-ios27:
+    name: RezkaLT 4.0.5 (126) iOS27 unsigned
+    instance_type: mac_mini_m2
+    max_build_duration: 40
+    environment:
+      xcode: 27.2
+    scripts:
+      - name: Prepare sources
+        script: |
+          set -euo pipefail
+          unzip -q RezkaLT_4.0.4_125_Source.zip -d project
+          cp -R rezkalt-405/. project/
+      - name: Test, build and verify unsigned Release (iOS 27.2 SDK)
+        script: |
+          set -euo pipefail
+          cd project
+          export RUNNER_TEMP="${CM_BUILD_DIR:-$PWD}/tmp"
+          mkdir -p "$RUNNER_TEMP"
+          bash Tools/build.sh
+    artifacts:
+      - project/output/RezkaLT_4.0.5_126_iOS27_Unsigned.ipa
+
+  rezkalt-sdk26:
+    name: RezkaLT 4.0.5 (126) SDK26 unsigned
+    instance_type: mac_mini_m2
+    max_build_duration: 40
+    environment:
+      xcode: 26.5
+      vars:
+        REZKALT_SDK26: "1"
+    scripts:
+      - name: Prepare isolated compatibility copy
+        script: |
+          set -euo pipefail
+          unzip -q RezkaLT_4.0.4_125_Source.zip -d compat
+          cp -R rezkalt-405/. compat/
+          cd compat
+          xcodebuild -version
+          test "$(xcrun --sdk iphoneos --show-sdk-version | cut -d. -f1)" = 26
+          python3 Tests/NativeOnly.py
+          python3 Tools/project.py
+      - name: Build and verify iPhoneOS SDK 26 compatibility IPA
+        script: |
+          set -euo pipefail
+          cd compat
+          tmp="$(mktemp -d)"
+          mkdir -p "$tmp/Payload"
+          xcodebuild -project RezkaLT.xcodeproj -target RezkaLT -configuration Release -sdk iphoneos ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" CONFIGURATION_BUILD_DIR="$tmp/build" OBJROOT="$tmp/obj" SYMROOT="$tmp/sym" build
+          app="$tmp/Payload/RezkaLT.app"
+          ditto "$tmp/build/RezkaLT.app" "$app"
+          if codesign -dv "$app" >/dev/null 2>&1; then codesign --remove-signature "$app"; fi
+          test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = lt.matas.RezkaLT
+          test "$(plutil -extract MinimumOSVersion raw "$app/Info.plist")" = 26.0
+          test "$(plutil -extract CFBundleVersion raw "$app/Info.plist")" = 126
+          test "$(plutil -extract DTSDKName raw "$app/Info.plist")" = "iphoneos$(xcrun --sdk iphoneos --show-sdk-version)"
+          lipo "$app/RezkaLT" -verify_arch arm64
+          if codesign -dv "$app" >/dev/null 2>&1; then exit 1; fi
+          dest="$PWD/RezkaLT_4.0.5_126_SDK26_Unsigned.ipa"
+          (cd "$tmp" && /usr/bin/zip -qry "$dest" Payload)
+          python3 Tools/verify.py "$dest" --sdk26
+          unzip -tq "$dest"
+          shasum -a 256 "$dest"
+    artifacts:
+      - compat/RezkaLT_4.0.5_126_SDK26_Unsigned.ipa
