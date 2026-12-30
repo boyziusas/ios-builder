@@ -496,7 +496,7 @@ actor Catalog {
         continue
       }
       if let kept = items.firstIndex(where: { kept in
-        kept.canMerge(with: work)
+        kept.canMerge(with: work, allowMissingYear: true)
           && (!work.series || (kept.seasonNumber ?? 1) == (work.seasonNumber ?? 1))
       }) {
         items[kept] = items[kept].merged(with: work)

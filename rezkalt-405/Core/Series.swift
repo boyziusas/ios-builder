@@ -82,7 +82,7 @@ extension Work {
     return kind + "|path|" + id
   }
 
-  func canMerge(with other: Work) -> Bool {
+  func canMerge(with other: Work, allowMissingYear: Bool = false) -> Bool {
     guard series == other.series else { return false }
     if let a = imdbKey, let b = other.imdbKey, a != b { return false }
     if let a = tmdbKey, let b = other.tmdbKey, a != b { return false }
@@ -99,6 +99,9 @@ extension Work {
     if let a = displayYear, let b = other.displayYear { return a == b }
     if series { return SeasonTitle.key(showName) == SeasonTitle.key(other.showName) }
     if let a = poster, let b = other.poster, a == b { return true }
+    // Search results for one query: exact title + type with one year missing
+    // is the same work; browse shelves stay strict to avoid false merges.
+    if allowMissingYear { return true }
     return displayYear != nil && other.displayYear != nil
   }
 
