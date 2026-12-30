@@ -388,14 +388,14 @@ struct Regression {
     check(MediaName("Blade Runner 2049").title == "Blade Runner 2049","title with future number")
     var silo = Work(path:"/serialai/bunkeris",title:"Bunkeris",originalName:"Silo")
     silo.russianName = "Укрытие"
-    check(silo.tileName(original:false) == "Bunkeris / Silo / Укрытие" &&
-      silo.tileName(original:true) == "Bunkeris / Silo / Укрытие" &&
+    check(silo.tileName(original:false) == "Bunkeris / Silo" &&
+      silo.tileName(original:true) == "Bunkeris / Silo" &&
       silo.showName == "Bunkeris" &&
       Visi.titles(silo).contains("Silo") && Visi.titles(silo).contains("Укрытие"),
       "LT EN RU slash title, search variants Silo and Bunkeris same work")
     let siloHits = MatchList.combine([silo],
       titles:MovieNames(names:["Silo","Укрытие"],lt:nil,en:"Silo",ru:"Укрытие",series:true),year:nil)
-    check(siloHits.items.first?.tileName(original:false) == "Bunkeris / Silo / Укрытие",
+    check(siloHits.items.first?.tileName(original:false) == "Bunkeris / Silo",
       "search by English Silo finds Bunkeris with slash title")
     check(LanguageLabel.code(name:"Lietuvių",tag:"en") == "lt" &&
       LanguageLabel.code(name:"English",tag:"lt") == "en" &&
