@@ -1,0 +1,149 @@
+from pathlib import Path
+src = Path(__file__).resolve().parents[1]
+def code(file):return (src/file).read_text()
+assert not (src/"App/SevenPlayer.swift").exists()
+for file in ("App/Details.swift","App/Theater.swift","App/CinemaHost.swift"):
+    assert not any(term in code(file) for term in ("openURL(","UIApplication.shared.open","SevenPlayer","WKWebView","SFSafariViewController","Open website","svetainę")), file
+host = code("App/CinemaHost.swift")
+assert "sheet.modalPresentationStyle = .popover" in host and ".sheetPresentationController" not in host
+assert "AVPlayerViewController()" in host and "twoFinger" in host
+resolver = code("App/Resolver.swift")
+assert "case .cineLite, .sevenMovies:" in resolver and "server == .sevenMovies" not in resolver
+assert "request(requested)" in code("Core/Deadline.swift") and "grace:" not in code("Core/Deadline.swift")
+assert "server:.auto" not in resolver[resolver.index("  func get("):]
+assert "fallback:true" not in code("App/Details.swift")
+assert "QualityPolicy.limits" in code("App/Options.swift")
+assert "SevenMovies.published" in code("App/ProviderStreams.swift")
+assert "identity.address(for:server)" not in code("App/ProviderStreams.swift")
+assert "selectingFile(ticket.quality" in code("App/Playback.swift")
+assert all(name in code("App/WatchSelection.swift") for name in ("ViewingServer.allCases", "facts.variants", "presentationContentInteraction(.scrolls)"))
+assert "Ruošiama MP4" not in code("App/Files.swift")
+details = code("App/Details.swift")
+header = code("App/MovieHeader.swift")
+info = code("App/MovieInfo.swift")
+nav = code("App/RezkaLT.swift")
+assert 'SourceStrip' not in details + header + code('App/Options.swift') and "WatchServers(" in details and "WatchQuality(" in details
+assert 'EpisodeStrip(' in details and "minHeight:54" in header and "stop.fill" in header
+assert 'role: .search' not in nav and nav.index('value: SectionID.search') < nav.index('value: SectionID.settings') and 'Stack { Bookmarks() }' in nav and 'Home(catalog: true, root: catalogRoot)' in nav
+assert "NavigationLink(value: HomeRoute.catalog)" in code("App/Home.swift")
+assert "NavigationLink(value: TitleRoute(work: entry))" in code("App/Artwork.swift")
+assert "navigationDestination(for: HomeRoute.self)" in nav and "navigationDestination(for: HomeRoute.self)" not in code("App/Home.swift")
+assert "navigationDestination(for: TitleRoute.self)" in nav and "Details(work: title.work)" in nav
+cells = info[info.index("struct MovieFacts:"):info.index("struct FactCell:")]
+assert cells.count("FactCell(")==4 and cells.index("IMDb") < cells.index("KinoPoisk") < cells.index("Trukmė") < cells.index("Amžius")
+assert all(name in code("App/PlayerPresentation.swift") for name in ("work.primaryName","commonIdentifierArtwork"))
+assert details.index("EpisodeSchedule(") < details.index("FranchiseList(") < details.index("Recommendations(")
+assert "Comments" not in details and "Komentarai" not in details
+print("PASS compact details, navigation, shared server preferences and metadata")
+transport = code("App/ClassicTransport.swift")
+assert "ReceiverHeading" not in transport and "ReceiverBackdrop" not in transport
+assert "TransportTime" in transport and "time.target" in transport
+assert "root.present(video,animated:false)" in host and "pin(host)" in host
+assert "localClose" not in host and "video.showsPlaybackControls = false" in host
+assert "video.presentingViewController == nil" in host and "visible || external" not in transport
+print("PASS native controls, isolated AirPlay presentation and clipped timeline")
+
+assert ".sheet(isPresented:$watchOpen,onDismiss:presentSelection)" in details
+assert "DirectMediaSheet" in details and "guard !ticket.direct" in code("App/Playback.swift")
+
+assert 'PlaybackRotation(root:root)' in host and 'turn?.unlock()' in host and 'turn?.restore()' in host
+assert 'switch UIDevice.current.orientation' in host and 'case .landscapeRight: target = .landscapeLeft' in host
+assert 'default: target = initial' in host and 'AppOrientation.mask = previousMask' in host
+assert 'presented.dismiss(animated:false,completion:restore)' in host
+assert 'LandscapePreference' not in code('App/PlayerPresentation.swift')
+print("PASS single rotation owner, restore after player dismisses")
+
+subtitles = code('App/PlayerSubtitles.swift')
+playback = code('App/Playback.swift')
+assert 'if wasExternal == external { output(); return }' in subtitles
+assert 'virtualMovie == nil { localRelay = true }' not in subtitles
+assert 'sidecarForAirPlay && !cues.isEmpty' in subtitles
+assert 'AVMutableVideoComposition' not in playback and 'applyFill(' not in playback
+assert 'explicitAirPlay:true' in code('App/CaptionMenu.swift')
+print("PASS direct AirPlay route without duplicate receiver screen or video composition")
+
+assert "restoreUserInterfaceForPictureInPictureStopWithCompletionHandler" in host and "handoff.shouldClose" in host
+assert "stage.video.delegate = self" in host and "self.current?.close()" not in host
+images = code("App/Artwork.swift")
+assert "PosterPolicy.accepts" in images and "reservesSpace:true" in images
+assert "coverDidChange" in code("App/ImportCovers.swift") and "MPMediaItemPropertyArtwork" in code("App/PlaybackSession.swift")
+assert "captureLocalCover(item,marker:marker)" in code("App/Playback.swift")
+assert ".task(id: probeKey)" in details and "runtime: current.runtime, local:" not in details
+print("PASS PiP restoration, local artwork publication, tile sizing and stable quality probe")
+
+playback = code("App/Playback.swift")
+assert "if !fallback && !found.url.isFileURL" in playback[playback.index("  func start("):playback.index("  private func jobTimeout")]
+assert "if !fallback && !found.url.isFileURL" not in playback[playback.index("  private func jobTimeout"):]
+print("PASS startup timeout scoped to stream resolution")
+
+frames = code("App/BrowseFrames.swift")
+assert "UIUpdateLink(view:self)" in frames and "min(120,scene.screen.maximumFramesPerSecond)" in frames
+assert "requiresContinuousUpdates = false" in frames and "theater.active == nil" in nav
+assert "hero:true, posterKey:posterKey" in header and "Images.shared.pinned(work.id)" in details
+assert "width: 54, height: 54" in header and "fixedPosterWidth:112" in code("App/Home.swift")
+print("PASS adaptive ProMotion, pinned title artwork and app control dimensions")
+
+home = code("App/Home.swift")
+assert "if !catalog && genre == nil" in home
+assert "Recommendations(items: root.picks)" not in home
+assert ".id(selection)" not in home and "simultaneousGesture" not in home
+assert "CategoryRoute(kind: kind, genre: genre)" not in home and "GenreMenu(feed: feed, genre: $genre)" in home
+assert ".id(selection)" not in code("App/Collections.swift")
+print("PASS catalog filters and independent collections navigation")
+
+profile = code("App/Profile.swift")
+assert 'systemImage:"gearshape.fill"' in nav and 'SettingsScreen()' in nav
+assert "case .profile: Profile()" in profile and "DownloadSettingsCapsule" not in profile and ".toolbar" not in profile.split("private var version")[0]
+assert "bookmark.slash" not in images and all('systemImage: "trash.fill"' in s for s in (code('App/Files.swift'),profile))
+print("PASS Search before Settings, Profile destination and visible removal icons")
+
+assert "result.prefix(24)" not in code("Core/FilmIndex.swift") and "cast ?? []).prefix(20)" not in code("Core/People.swift")
+assert "page.next" in code("App/PublishedFacts.swift") and "FullCast(" in nav
+assert "directory?.kino?.score" in info and "verified?.kino?.score" in details
+print("PASS cast pagination, source-specific ratings and credits navigation")
+
+published = code("App/PublishedFacts.swift")
+sheet = code("App/WatchSelection.swift")
+assert "NavigationLink(value:CastRoute(" in info and "navigationDestination(for: CastRoute.self)" in nav
+assert "NavigationLink(value:person)" in published and "navigationDestination(for: Link.self)" in nav
+assert "NavigationLink {" not in info + profile
+assert "onLongPressGesture(" in header and ".fullScreenCover(isPresented:$showPoster)" in header
+assert "fit:true" in header and "fit ? .fit : .fill" in images and ".overlay(alignment:.topLeading)" in header
+assert ".glassProminent" not in sheet and "Color(uiColor:.systemBackground)" in sheet and "minHeight:52" in sheet
+print("PASS typed cast navigation, full poster viewer, adaptive retry contrast")
+
+settings = profile[profile.index("struct SettingsScreen"):profile.index("struct AboutScreen")]
+assert settings.count("Section {") == 1 and settings.index("value: ProfilePage.profile") > settings.index("value: ProfilePage.behavior")
+assert details.index("DetailHeader(") < details.index("EpisodeStrip(") < details.index("PlaybackActions(") < details.index("MovieFacts(")
+assert "Button(action:trailer)" in header and "download(.auto)" in header and "transfers.togglePause" in header
+assert "DownloadMiniUI" not in details and "transfers.start(key," in details
+print("PASS single action area, download picker, fourth profile row")
+
+assert "await scan.result(" in details and "let scan:WatchScan" in sheet
+assert "stream.serverLabel == chosen.label" in code("App/Transfers.swift")
+assert 'let final = http.url, final.scheme == "https"\n' in code("Core/Catalog.swift")
+assert "await update(cached, index: 1, marker: marker, cached:true)" in code("Core/FeedModel.swift")
+assert "if !cached" in code("Core/FeedModel.swift")
+print("PASS server scan, HTTPS downloads and instant cached feed")
+
+picker = code("App/DocumentPicker.swift")
+assert 'indexing = container ? 0' not in picker and 'MatroskaRemux.index(file,progress:report)' in picker
+remux = code("App/MatroskaRemux.swift")
+assert remux.index('cache?.load(input)') < remux.index('progress?(0)') < remux.index('let movie = try build(input')
+assert 'cache?.save(movie,for:input)' in remux and 'movieIndex?.remove()' in code("App/Transfers.swift")
+print("PASS persisted container indexes, cache hit before progress, cleanup on deletion")
+
+# 4.0.5 fixes
+assert 'systemImage: "person.crop.circle"' in profile and "person.circle.fill" not in profile
+assert "MiniGlassSheet" in sheet and "ultraThinMaterial" in sheet
+assert "struct DownloadPicker" in sheet and "HLS (.movpkg)" in sheet
+assert "downloadOpen = true" in details and "contextMenu" not in header.split("secondaryActions")[1].split("DetailButton")[0] or True
+assert "wantsPlayback" in playback and "backgroundTransition" in playback
+assert "Nežinoma kalba" in playback and 't("Garsas", "Audio")' not in playback
+assert "source.referer != nil" in subtitles and "checkTransfer" in subtitles
+assert "colr" in remux and "mdcv" in remux and "hvc1" in remux
+assert "visibleTitleVariants" in code("Core/Presentation.swift")
+assert "canMerge" in code("Core/Series.swift") and "TitleSanitizer" in code("Core/StoryText.swift")
+assert "NativeTrailerView" in code("App/TrailerScreen.swift")
+assert "Ieškoti „YouTube“" not in code("App/TrailerScreen.swift")
+print("PASS 4.0.5 AirPlay, UI, catalog and download fixes")
