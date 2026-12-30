@@ -193,12 +193,17 @@ extension Work {
 
   func findListing(_ search:@Sendable (String) async throws -> [Work]) async throws -> URL {
     // Retry an alternate spelling only for a genuine miss. A challenge is not a miss.
-    for title in providerTitles.prefix(3) {
+    for title in providerTitles.prefix(6) {
       try Task.checkCancellation()
       do {
         let rows = try await search(title)
         if let page = providerMatch(rows) { return page }
-      } catch Problem.missing { continue }
+      } catch let issue as Problem {
+        // A challenge/block/offline is not a miss; anything else may be
+        // spelling-specific, so try the next language title.
+        if [.verification,.blocked,.offline].contains(issue) { throw issue }
+        continue
+      }
     }
     throw Problem.missing
   }
@@ -223,16 +228,21 @@ extension Work {
       (tmdbKey?.isEmpty == false && tmdbKey == row.tmdbKey)
     }.compactMap { $0.listingURL })
     if !linked.isEmpty { return linked.count == 1 ? linked.first : nil }
+    if series {
+      // Provider rows often carry the latest season's year, not the
+      // premiere year; title+season+ID already guard identity, and the
+      // resolver verifies the episode on the page before playing.
+      return hits.compactMap { $0.listingURL }.sorted { $0.absoluteString < $1.absoluteString }.first
+    }
     if let year = displayYear {
       let exact = hits.filter { $0.displayYear == year }
-      let unique = Set(exact.compactMap { $0.listingURL })
-      if unique.count == 1 { return unique.first }
-      if series, let season = seasonNumber, season > 1, hits.count == 1, hits[0].seasonNumber == season {
-        return hits[0].listingURL
+      // Duplicate uploads of the same title+year are not a wrong-movie
+      // risk; page verification still gates playback.
+      if let first = exact.compactMap({ $0.listingURL }).sorted(by: { $0.absoluteString < $1.absoluteString }).first {
+        return first
       }
       if hits.contains(where: { $0.displayYear != nil }) { return nil }
     }
-    let unique = Set(hits.compactMap { $0.listingURL })
-    return unique.count == 1 ? unique.first : nil
+    return hits.compactMap { $0.listingURL }.sorted { $0.absoluteString < $1.absoluteString }.first
   }
 }

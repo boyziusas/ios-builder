@@ -320,7 +320,9 @@ enum Filmux {
                 ?? slug.take(#"\b((?:19|20)\d{2})\b"#)
             let typeLabel = bareLabel + " " + slug.replacingOccurrences(of:"-",with:" ")
             let series = typeLabel.take(#"(?i)\b(sezon|season|s\d{1,2}\b)"#) != nil
-            guard series == work.series, keys.contains(where:names.contains) else { continue }
+            // No season marker means unknown type, not "film": a show page
+            // for season 1 often has no marker at all.
+            guard series == work.series || work.series, keys.contains(where:names.contains) else { continue }
             if series, let season = typeLabel.lowercased().take(#"(\d{1,3})\s*(?:sezon|season)"#).flatMap(Int.init),
                season != (work.seasonNumber ?? 1) { continue }
             if series && (work.seasonNumber ?? 1) > 1 {
@@ -338,7 +340,7 @@ enum Filmux {
             } else { matches.insert(url) }
         }
         let choices = (matches.isEmpty ? undated : matches).subtracting(conflicts)
-        return choices.count == 1 ? choices.first : nil
+        return choices.sorted { $0.absoluteString < $1.absoluteString }.first
     }
 
     static func players(_ html: String, at page: URL) -> [URL] {
