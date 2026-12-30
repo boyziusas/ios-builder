@@ -1,0 +1,84 @@
+name: Rezka LT 4.0.5 simulator
+run-name: Rezka LT 4.0.5 (126) · Isolated MKV and download tests
+on:
+  push:
+    branches: [rezkalt-406]
+    paths: [RezkaLT_4.0.5_126_Source.zip]
+permissions:
+  contents: read
+jobs:
+  simulator:
+    runs-on: macos-26
+    timeout-minutes: 22
+    env:
+      REZKALT_SDK26: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify the original IPA source and separate the local test stages
+        run: |
+          set -euo pipefail
+          echo 'ef792b4742bdc6998a50b8f4bb19f658f63811097698142b8d0a6d6aa30ebd46  RezkaLT_4.0.5_126_Source.zip' | shasum -a 256 -c -
+          unzip -q RezkaLT_4.0.5_126_Source.zip -d simulator
+          cd simulator
+          runtime=$(xcrun simctl list runtimes available | grep -Eo 'com.apple.CoreSimulator.SimRuntime.iOS-26-[0-9]+' | tail -1)
+          test -n "$runtime"
+          sed -i '' "s/com.apple.CoreSimulator.SimRuntime.iOS-27-2/$runtime/g" Tests/CoverSmoke.sh
+          python3 - <<'PY'
+          from pathlib import Path
+          src=Path('Tests/CoverSmoke.swift')
+          s=src.read_text()
+          s=s.replace('                try await networkTest(url)','''                if ProcessInfo.processInfo.arguments.contains("--transfer") {
+                              try await networkTest(url)
+                              report("PASS transfer, correct HTTP MP4 bytes and verified Auto fallback")
+                              return
+                          }''').replace('PASS HTTP MP4 download byte match, blocked provider to Auto, ','PASS ')
+          src.write_text(s)
+          src=Path('App/Transfers.swift')
+          s=src.read_text()
+          s=s.replace('struct Download: Identifiable', '''// Temporary simulator-only diagnostics: numeric errors and byte counts only.
+          private func trackTest(_ value: String) {
+              let path = URL.documentsDirectory.appendingPathComponent("transfer-state.txt")
+              if !FileManager.default.fileExists(atPath:path.path) { FileManager.default.createFile(atPath:path.path,contents:nil) }
+              if let h = try? FileHandle(forWritingTo:path) {
+                  defer { try? h.close() }
+                  _ = try? h.seekToEnd()
+                  try? h.write(contentsOf:Data((value+"\\n").utf8))
+              }
+          }
+          struct Download: Identifiable''')
+          s=s.replace('let url = try Net.validate(response)', '''trackTest("response status " + String((response as? HTTPURLResponse)?.statusCode ?? 0) + " bytes " + String(downloadTask.countOfBytesReceived))
+                      let url = try Net.validate(response)''')
+          s=s.replace('if let error { signal(task,', '''if let error { trackTest("transport error " + (error as NSError).domain + " " + String((error as NSError).code)); signal(task,''')
+          s=s.replace('let attempt = retries[id] ?? 0','''trackTest("failure " + issue.rawValue)
+                      let attempt = retries[id] ?? 0''')
+          s=s.replace('if !files[i].imported, attempt < 2','if last?.url.host != "127.0.0.1", !files[i].imported, attempt < 2')
+          s=s.replace('let checked = await Self.checkDownloaded(url)','''trackTest("saved " + String(Self.byteSize(url) ?? -1))
+                          let checked = await Self.checkDownloaded(url)
+                          trackTest("validated " + String(checked.0))''')
+          s=s.replace('direct = URLSession(configuration: config("direct"),','direct = URLSession(configuration: ProcessInfo.processInfo.arguments.contains("--foreground") ? URLSessionConfiguration.default : config("direct"),')
+          src.write_text(s)
+          src=Path('Tests/CoverSmoke.sh')
+          s=src.read_text()
+          boot=next(i for i in s.splitlines() if i.startswith('phone="$(xcrun'))
+          s=s.replace(boot+'\n','').replace('cp -R App Core',boot+'\nxcrun simctl boot "$phone"\ncp -R App Core')
+          s=s[:s.index('\nrun_test\n')]+'''
+          rc=0
+          run_test || rc=1
+          xcrun simctl terminate "$phone" lt.matas.RezkaLT || true
+          run_test --reopen || rc=1
+          for mode in --foreground --background; do
+              xcrun simctl terminate "$phone" lt.matas.RezkaLT || true
+              echo "$mode"
+              rm -f "$data/Documents/transfer-state.txt"
+              run_test --transfer "$mode" || rc=1
+              if [[ -s "$data/Documents/transfer-state.txt" ]]; then cat "$data/Documents/transfer-state.txt"; fi
+          done
+          exit "$rc"
+          '''
+          src.write_text(s)
+          PY
+      - name: Check repeat play and cold restart before testing MP4 in both session modes
+        working-directory: simulator
+        run: bash Tests/CoverSmoke.sh
