@@ -67,7 +67,7 @@ struct MovieFacts: View {
       FactCell(name: "IMDb",
                value: work.ratingFraction == nil ? (loading ? "…" : t("Nėra duomenų","Not available")) : (work.score ?? "…"),
                fraction: work.ratingFraction, votes: prefs.showVotes ? work.votes : nil)
-      if work.kinoScore != nil || loading {
+      if work.kinoScore != nil {
         FactCell(name:"KinoPoisk",value:work.kinoScore ?? "…",
                  fraction:work.kinoScore.flatMap { Double($0) }.map { $0 / 10 })
       }

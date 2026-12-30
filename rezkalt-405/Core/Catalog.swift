@@ -525,7 +525,7 @@ actor Catalog {
 
   func details(_ work: Work, force: Bool = false) async throws -> Record {
     if fixture || !work.series { return try await rawDetails(work,force:force) }
-    async let guide = TitleDirectory.shared.entry(work)
+    let guideTask = Task { await TitleDirectory.shared.entry(work) }
     let seed = Record(work:work,synopsis:work.summary ?? "",cast:[],episodes:[])
     let source:Record
     if work.path.hasPrefix("/serialai/guide-") {
@@ -534,16 +534,19 @@ actor Catalog {
       do { source = try await rawDetails(work,force:force) }
       catch {
         try Task.checkCancellation()
-        guard let verified = await guide, !verified.episodes.isEmpty else { throw error }
+        let verified = await Deadline.value(6) { await guideTask.value } ?? nil
+        guard let verified, !verified.episodes.isEmpty else { throw error }
         return verified.apply(seed,seed:work)
       }
     }
     try Task.checkCancellation()
-    var checked = await guide
+    // The guide enriches episodes/metadata, but must not hold the whole
+    // details screen hostage: cap the extra wait once the source is ready.
+    var checked = await Deadline.value(source.episodes.isEmpty ? 6 : 2) { await guideTask.value } ?? nil
     if checked == nil, let id = source.imdbID ?? source.work.imdbKey {
       var connected = work
       connected.imdbKey = id
-      checked = await TitleDirectory.shared.entry(connected)
+      checked = await Deadline.value(3) { await TitleDirectory.shared.entry(connected) } ?? nil
     }
     return checked?.apply(source,seed:work) ?? source
   }

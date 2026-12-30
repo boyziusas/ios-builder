@@ -583,7 +583,7 @@ private struct DetailPage: View {
         waiting = nil
       }
     }
-    if !work.series, info == nil, attempt == 0, let cached = await Catalog.shared.stored(work), !Task.isCancelled
+    if info == nil, attempt == 0, let cached = await Catalog.shared.stored(work), !Task.isCancelled
     {
       if cached.episodes.isEmpty { info = cached } else { apply(cached) }
     }
@@ -709,13 +709,14 @@ struct EpisodeStrip: View {
 
   private func seasonLabel(_ item: Work) -> String {
     if let number = item.seasonNumber { return t("Sezonas ", "Season ") + String(number) }
-    return t("Pasirinkti sezoną", "Choose season")
+    let index = seasons.firstIndex(where: { $0.id == item.id }) ?? 0
+    return t("Sezonas ", "Season ") + String(index + 1)
   }
   private var seasonTitle: String {
     if let current = seasons.first(where: { $0.id == work.id }) { return seasonLabel(current) }
     if work.seasonNumber != nil { return seasonLabel(work) }
     if let known = seasons.first(where: { $0.seasonNumber != nil }) { return seasonLabel(known) }
-    return t("Sezonai", "Seasons")
+    return t("Sezonas 1", "Season 1")
   }
   private func pill(_ title: String) -> some View {
     HStack(spacing: 6) {
@@ -774,8 +775,7 @@ struct EpisodeStrip: View {
         if episodes.isEmpty { reload() }
         episodeOpen = true
       } label: {
-        pill(episodes.isEmpty ? t("Serijos", "Episodes")
-             : t("Serija ", "Episode ") + String(selected))
+        pill(t("Serija ", "Episode ") + String(max(selected, 1)))
       }
       .popover(isPresented: $episodeOpen) {
         selector(title: t("Serijos", "Episodes")) {
