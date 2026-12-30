@@ -295,6 +295,7 @@ enum Filmux {
         var matches = Set<URL>()
         var undated = Set<URL>()
         var conflicts = Set<URL>()
+        var candidateYears = Set<String>()
         for row in html.rows(#"<a\b([^>]*)>(.*?)</a>"#) {
             guard let href = row[1].attr("href"),
                 let url = HTML.link(href, at: home),
@@ -337,8 +338,14 @@ enum Filmux {
                 if year == wanted { matches.insert(url) }
                 if year == nil { undated.insert(url) }
                 else if year != wanted { conflicts.insert(url) }
-            } else { matches.insert(url) }
+            } else {
+                matches.insert(url)
+                if let year { candidateYears.insert(year) }
+            }
         }
+        // Same title, different years, and we do not know our year:
+        // that is a remake ambiguity, not a duplicate upload.
+        if work.displayYear == nil, candidateYears.count > 1 { return nil }
         let choices = (matches.isEmpty ? undated : matches).subtracting(conflicts)
         return choices.sorted { $0.absoluteString < $1.absoluteString }.first
     }
