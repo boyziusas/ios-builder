@@ -1,0 +1,69 @@
+name: Rezka LT 4.0.4 Intel compatibility
+run-name: Rezka LT 4.0.4 (125) · Intel host · arm64 iPhoneOS
+on:
+  workflow_dispatch:
+  push:
+    branches: [rezkalt-404]
+    paths: [.github/workflows/rezkalt-404-intel.yml]
+permissions:
+  contents: read
+jobs:
+  ios26:
+    runs-on: macos-26-intel
+    env:
+      REZKALT_SDK26: "1"
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Prepare isolated compatibility copy
+        run: |
+          set -euo pipefail
+          shasum -a 256 RezkaLT_4.0.4_125_Source.zip
+          unzip -q RezkaLT_4.0.4_125_Source.zip -d compat
+          cd compat
+          xcodebuild -version
+          test "$(xcrun --sdk iphoneos --show-sdk-version | cut -d. -f1)" = 26
+          python3 Tests/NativeOnly.py
+          ls -d /Applications/Xcode*.app
+          python3 Tools/project.py
+      - name: Build and verify iPhoneOS SDK 26 compatibility IPA
+        working-directory: compat
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/build26.log"
+          tmp="$RUNNER_TEMP/Build26"
+          mkdir -p "$tmp/Payload"
+          xcodebuild -project RezkaLT.xcodeproj -target RezkaLT -configuration Release -sdk iphoneos ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" CONFIGURATION_BUILD_DIR="$tmp/build" OBJROOT="$tmp/obj" SYMROOT="$tmp/sym" build > "$log" 2>&1 || {
+            grep -iE 'error:|failed' "$log" | cut -c1-245 | head -40 || true
+            exit 1
+          }
+          app="$tmp/Payload/RezkaLT.app"
+          ditto "$tmp/build/RezkaLT.app" "$app"
+          if codesign -dv "$app" >/dev/null 2>&1; then codesign --remove-signature "$app"; fi
+          test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = lt.matas.RezkaLT
+          test "$(plutil -extract MinimumOSVersion raw "$app/Info.plist")" = 26.0
+          test "$(plutil -extract CFBundleVersion raw "$app/Info.plist")" = 125
+          test "$(plutil -extract DTSDKName raw "$app/Info.plist")" = "iphoneos$(xcrun --sdk iphoneos --show-sdk-version)"
+          lipo "$app/RezkaLT" -verify_arch arm64
+          if codesign -dv "$app" >/dev/null 2>&1; then exit 1; fi
+          dest="$PWD/RezkaLT_4.0.4_125_SDK26_Unsigned.ipa"
+          (cd "$tmp" && /usr/bin/zip -qry "$dest" Payload)
+          python3 Tools/verify.py "$dest" --sdk26
+          unzip -tq "$dest"
+          shasum -a 256 "$dest"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: RezkaLT_4.0.4_125_SDK26_Unsigned
+          path: compat/RezkaLT_4.0.4_125_SDK26_Unsigned.ipa
+          if-no-files-found: error
+      - name: Test MP4 download, artwork, imported video and MKV on iOS 26
+        working-directory: compat
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          runtime=$(xcrun simctl list runtimes available | grep -Eo 'com.apple.CoreSimulator.SimRuntime.iOS-26-[0-9]+' | tail -1)
+          test -n "$runtime"
+          sed -i '' "s/com.apple.CoreSimulator.SimRuntime.iOS-27-2/$runtime/g" Tests/CoverSmoke.sh
+          bash Tests/CoverSmoke.sh
