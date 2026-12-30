@@ -13,6 +13,7 @@ workflows:
       - name: Prepare sources
         script: |
           set -euo pipefail
+          curl -fsSL -o RezkaLT_4.0.4_125_Source.zip https://raw.githubusercontent.com/boyziusas/ios-builder/rezkalt-404/RezkaLT_4.0.4_125_Source.zip
           unzip -q RezkaLT_4.0.4_125_Source.zip -d project
           cp -R rezkalt-405/. project/
       - name: Test, build and verify unsigned Release (iOS 27.2 SDK)
@@ -37,6 +38,7 @@ workflows:
       - name: Prepare isolated compatibility copy
         script: |
           set -euo pipefail
+          curl -fsSL -o RezkaLT_4.0.4_125_Source.zip https://raw.githubusercontent.com/boyziusas/ios-builder/rezkalt-404/RezkaLT_4.0.4_125_Source.zip
           unzip -q RezkaLT_4.0.4_125_Source.zip -d compat
           cp -R rezkalt-405/. compat/
           cd compat
