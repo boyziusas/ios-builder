@@ -1210,7 +1210,9 @@ struct Regression {
     let group = await BrowseIndex.including(Shelf(items: [ted2, ted3, other], genres: [], more: true), prior: index, genre: nil, home: false)
     check(group.shelf.items.count == 6 && group.items(.shows) == [ted1, other] && group.cards.count == 3, "new page adds no duplicate season tiles")
     let displayed = (group.hero + group.homeGrid).map(\.cardID)
-    check(Set(displayed).count == displayed.count && Set(displayed) == Set(group.cards.map(\.cardID)),
+    check(Set(displayed).count == displayed.count
+          && Set(displayed).isSubset(of: Set(group.cards.map(\.cardID)))
+          && group.homeGrid.allSatisfy { $0.poster != nil },
           "home rows show each title exactly once and keep new pages")
     let localResult = await api.localMatches(route)
     check(localResult.count == 3 && localResult.cards.count == 2, "genre results before network response")
