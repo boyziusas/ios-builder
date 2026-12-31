@@ -584,6 +584,6 @@ extension Playback {
         String]
     {
         let (master, url) = try await Net.text(source.url, ref: source.referer)
-        return try VTTPlaylist.build(source: url, master: master, cues: cues, duration: duration, style: Preferences.shared.captionStyle)
+        return try VTTPlaylist.build(source: url, master: master, cues: cues, duration: duration, style: await MainActor.run { Preferences.shared.captionStyle })
     }
 }
