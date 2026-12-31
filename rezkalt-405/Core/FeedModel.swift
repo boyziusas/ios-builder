@@ -355,7 +355,7 @@ final class Feed {
       if let extra = await additions?.value, !extra.items.isEmpty, extra.items != next.items {
         guard request == marker, !Task.isCancelled else { return false }
         var expanded = self.index.shelf
-        let known = Set(expanded.items.map(\.id))
+        var known = Set(expanded.items.map(\.id))
         expanded.items += extra.items.filter { known.insert($0.id).inserted }
         expanded.genres += extra.genres
         guard request == marker, !Task.isCancelled else { return false }
