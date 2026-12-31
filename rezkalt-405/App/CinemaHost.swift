@@ -282,30 +282,41 @@ private final class PlaybackRotation {
     func unlock() {
         guard enforced else { return }
         enforced = false
-        switch UIDevice.current.orientation {
-        case .portrait, .portraitUpsideDown: target = .portrait
-        case .landscapeLeft: target = .landscapeRight
-        case .landscapeRight: target = .landscapeLeft
-        default: target = initial
-        }
+        // Return to how the app was before the player. Following the
+        // physical pose meant a phone still held sideways stayed in
+        // landscape after closing and never rotated back normally.
+        target = initial
         UIDevice.current.endGeneratingDeviceOrientationNotifications()
-        AppOrientation.mask = previousMask
+        // Portrait must be allowed again even if a previous lock leaked
+        // into the captured mask.
+        AppOrientation.mask = previousMask.union(.portrait)
         root?.setNeedsUpdateOfSupportedInterfaceOrientations()
+        // Ask immediately, before dismissal starts, not only after it:
+        // a single post-dismissal request is often dropped while the
+        // window settles, especially with AirPlay/external playback.
+        if let scene, let target {
+            scene.requestGeometryUpdate(.iOS(interfaceOrientations:target)) { _ in }
+        }
     }
 
     func restore() {
         guard let scene, let target else { return }
         self.target = nil
-        // A single geometry request right after dismissal is often ignored
-        // while the window is still settling; retry until it takes.
-        let apply = { [weak self] in
-            guard self?.target == nil else { return }
-            self?.root?.setNeedsUpdateOfSupportedInterfaceOrientations()
+        // Retry until the interface actually matches, not a fixed count:
+        // dismissal, PiP and AirPlay route changes can each eat a request.
+        let wanted: UIInterfaceOrientation = target == .portrait ? .portrait
+            : target == .landscapeLeft ? .landscapeLeft : .landscapeRight
+        func apply(_ attempt: Int) {
+            guard attempt < 12 else { return }
+            root?.setNeedsUpdateOfSupportedInterfaceOrientations()
+            root?.presentedViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
             scene.requestGeometryUpdate(.iOS(interfaceOrientations:target)) { _ in }
+            DispatchQueue.main.asyncAfter(deadline:.now() + 0.22) { [weak self] in
+                guard let self, self.target == nil else { return }
+                if scene.interfaceOrientation != wanted { apply(attempt + 1) }
+            }
         }
-        apply()
-        DispatchQueue.main.asyncAfter(deadline:.now() + 0.35, execute:apply)
-        DispatchQueue.main.asyncAfter(deadline:.now() + 0.9, execute:apply)
+        apply(0)
     }
 }
 

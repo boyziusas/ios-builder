@@ -321,7 +321,10 @@ extension Playback {
         external = player.isExternalPlaybackActive
         if wasExternal == external { output(); return }
         watchExternalClock()
-        checkTransfer()
+        if external, relay == nil, relayNeeded {
+            // Stop the receiver trying to fetch a localhost/file URL.
+            player.pause()
+        }
         output()
         applyBuffering()
         if let item = player.currentItem {
@@ -387,7 +390,12 @@ extension Playback {
             return
         }
         if relay != nil && !force { return }
-        if relayPreparing && !force { return }
+        let signature = [selection.uuidString, source.url.absoluteString,
+                         String(chosenVoice ?? -1), String(embeddedChoice ?? -1),
+                         String(cues.count), captionTag].joined(separator: "|")
+        if relayPreparing, relaySignature == signature { return }
+        relaySignature = signature
+        if source.url.isFileURL { localRelay = true }
         let itemDuration = player.currentItem?.duration.seconds ?? 0
         let duration = itemDuration.isFinite && itemDuration > 0 ? itemDuration
             : max(self.duration, virtualMovie?.duration ?? 0)
@@ -425,7 +433,10 @@ extension Playback {
                         audio: source.audioURL, virtual: virtual)
                     do {
                         let url = try await Deadline.run(3) { try await server.open() }
-                        try await Self.warmRelay(url)
+                        // Listener-ready is the proof; a HEAD warm-up
+                        // failure must not kill an otherwise good relay
+                        // and restart the whole AirPlay start.
+                        _ = try? await Self.warmRelay(url)
                         try Task.checkCancellation()
                         guard let self, self.selection == marker else {
                             server.close()

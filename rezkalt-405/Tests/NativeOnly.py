@@ -47,8 +47,8 @@ assert ".sheet(isPresented:$watchOpen,onDismiss:presentSelection)" in details
 assert "DirectMediaSheet" in details and "guard !ticket.direct" in code("App/Playback.swift")
 
 assert 'PlaybackRotation(root:root)' in host and 'turn?.unlock()' in host and 'turn?.restore()' in host
-assert 'switch UIDevice.current.orientation' in host and 'case .landscapeRight: target = .landscapeLeft' in host
-assert 'default: target = initial' in host and 'AppOrientation.mask = previousMask' in host
+assert 'target = initial' in host and 'previousMask.union(.portrait)' in host
+assert 'scene.interfaceOrientation != wanted' in host
 assert 'presented.dismiss(animated:false,completion:restore)' in host
 assert 'LandscapePreference' not in code('App/PlayerPresentation.swift')
 print("PASS single rotation owner, restore after player dismisses")

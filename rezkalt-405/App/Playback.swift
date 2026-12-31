@@ -84,6 +84,7 @@ final class Playback: Identifiable {
   @ObservationIgnored var virtualMovie: VirtualMovie?
   var relay: CaptionServer?
   var relayPreparing = false
+  @ObservationIgnored var relaySignature: String?
   var relayFailed = false
   var source: Stream?
   var external = false
@@ -462,7 +463,7 @@ final class Playback: Identifiable {
     if player.currentItem !== item { player.replaceCurrentItem(with: item) }
     attachMetadata(to: item, marker: marker)
     applyAudio()
-    if let voice = chosenVoice { chooseVoice(voice) }
+    if let voice = chosenVoice { chooseVoice(voice, rebuildRelay: false) }
     status = item.observe(\.status, options: [.new]) { [weak self] _, _ in
       Task { @MainActor in
         guard let self, marker == self.serial else { return }
@@ -567,6 +568,15 @@ final class Playback: Identifiable {
       prepareRelay()
     }
     if autoplay {
+      if external, relay == nil, relayNeeded {
+        // Never hand the TV a 127.0.0.1/file item while the LAN relay
+        // is still preparing: it fails there, then the relay install
+        // restarts playback — the AirPlay glitch loop. Wait for relay;
+        // its install autoplays at the preserved position.
+        if !relayPreparing { prepareRelay(force: true) }
+        player.pause()
+        return
+      }
       checkTransfer()
       if position.isFinite && position >= 1 {
         seeking = true
@@ -1024,7 +1034,7 @@ final class Playback: Identifiable {
     return try await Sources.shared.get(fresh, work: job.key.work, server: server)
   }
 
-  func chooseVoice(_ index: Int) {
+  func chooseVoice(_ index: Int, rebuildRelay: Bool = true) {
     guard let item = player.currentItem else { return }
     let marker = UUID()
     voiceChange = marker
@@ -1040,16 +1050,16 @@ final class Playback: Identifiable {
         self.refreshPresentation()
         // The TV may already hold a relay/virtual header with the old
         // track enabled; rebuild it so the choice is audible there too.
-        if self.external, self.relay != nil || self.virtualMovie != nil {
+        if rebuildRelay, self.external, self.relay != nil || self.virtualMovie != nil {
           self.prepareRelay(force: true)
         }
         return
       }
       // No selectable group on this item (relay snapshot / raw tracks):
       // rebuild through the relay instead of silently doing nothing.
-      if self.external, self.relayNeeded {
+      if rebuildRelay, self.external, self.relayNeeded {
         self.prepareRelay(force: true)
-      } else if let source = self.source {
+      } else if rebuildRelay, let source = self.source {
         self.install(source, position: self.lastKnown, autoplay: self.wantsPlayback)
       }
       self.refreshPresentation()
