@@ -24,8 +24,8 @@ actor Images {
       memoryCapacity: 12_000_000, diskCapacity: 250_000_000,
       directory: Self.diskDirectory)
     config.requestCachePolicy = .returnCacheDataElseLoad
-    config.timeoutIntervalForRequest = 8
-    config.timeoutIntervalForResource = 12
+    config.timeoutIntervalForRequest = 5
+    config.timeoutIntervalForResource = 8
     config.httpMaximumConnectionsPerHost = 6
     config.allowsCellularAccess = true
     session = URLSession(configuration: config)
@@ -84,14 +84,14 @@ actor Images {
       }
       if (best?.score ?? 0) >= (large ? 900 : 450) || pass == 2 { break }
       if pass == 0 {
-        let match = try? await Deadline.run(best == nil ? 4.5 : 0.7) { await TitleDirectory.shared.entry(work) }
+        let match = try? await Deadline.run(best == nil ? 2.5 : 0.7) { await TitleDirectory.shared.entry(work) }
         let imdbID = match?.imdb ?? ScreenMetadata.explicitID(work)
         let extra = imdbID.flatMap { URL(string: "https://images.metahub.space/poster/large/\($0)/img") }
         let medium = imdbID.flatMap { URL(string: "https://images.metahub.space/poster/medium/\($0)/img") }
         candidates = [match?.poster.map(HTML.upgraded), match?.poster, extra, medium].compactMap { $0 }
       } else if best == nil {
         let query = work.englishName ?? work.originalName ?? work.showName
-        let hits = (try? await Deadline.run(4.0) { await FilmIndex.search(query) }) ?? []
+        let hits = (try? await Deadline.run(2.5) { await FilmIndex.search(query) }) ?? []
         let match = TitleDirectory.match(work, in: hits)
         let imdbPoster = match?.imdbKey.flatMap { URL(string: "https://images.metahub.space/poster/medium/\($0)/img") }
         candidates = [match?.poster.map(HTML.upgraded), match?.poster, imdbPoster].compactMap { $0 }

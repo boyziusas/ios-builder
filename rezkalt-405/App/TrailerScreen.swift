@@ -9,6 +9,7 @@ struct TrailerScreen: View {
   let record: Record?
   let preview: Stream?
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.scenePhase) private var scenePhase
   @State private var ids = [String]()
   @State private var rejected = Set<String>()
   @State private var phase = 0
@@ -44,7 +45,7 @@ struct TrailerScreen: View {
   var body: some View {
     VStack(spacing: 0) {
       HStack(spacing: 12) {
-        Button { dismiss() } label: {
+        Button { trailer.stop(); dismiss() } label: {
           Image(systemName: "xmark")
             .font(.system(size: 21, weight: .medium))
             .frame(width: 44, height: 44).contentShape(Circle())
@@ -215,7 +216,7 @@ struct TrailerScreen: View {
         append(known)
         linkID = id ?? linkID
         if known.isEmpty, record == nil,
-          let fetchedRecord = try? await Deadline.run(2.5) { [work] in
+          let fetchedRecord = try? await Deadline.run(1.8) { [work] in
             try await Catalog.shared.details(work)
           }
         {
@@ -268,7 +269,7 @@ struct TrailerScreen: View {
       if !searched {
         searching = true
         let activeSearch = await TrailerCache.shared.isSearching(workForSearch)
-        let found = await Deadline.value(activeSearch ? 12 : 10) { [workForSearch, imdb] in
+        let found = await Deadline.value(activeSearch ? 7 : 6) { [workForSearch, imdb] in
           await TrailerCache.shared.ids(workForSearch, known: [], imdb: imdb, force: true)
         } ?? []
         searching = false
@@ -299,7 +300,14 @@ struct TrailerScreen: View {
         }
       }
     }
-    .onDisappear { trailer.stop() }
+    .onDisappear {
+      // Backgrounding / lock / PiP must never stop the trailer; only an
+      // explicit foreground dismiss (close button or swipe) ends it.
+      if scenePhase != .background { trailer.stop() }
+    }
+    .onChange(of: scenePhase) { _, phase in
+      trailer.backgroundTransition(background: phase == .background)
+    }
     .onAppear { updateAirPlayRoute() }
     .onReceive(
       NotificationCenter.default.publisher(
@@ -391,7 +399,7 @@ struct TrailerScreen: View {
 
   private static func raceResolve(_ candidates: [String]) async -> Stream? {
     guard !candidates.isEmpty else { return nil }
-    let raced = try? await Deadline.run(9) {
+    let raced = try? await Deadline.run(5) {
       await withTaskGroup(of: Stream?.self, returning: Stream?.self) { group in
         for candidate in candidates.prefix(6) {
           group.addTask { await TrailerStream.resolve(candidate) }
@@ -448,9 +456,18 @@ final class TrailerPlayer {
   @ObservationIgnored private var rateChange:NSObjectProtocol?
   @ObservationIgnored private var replacingUntil = Date.distantPast
   @ObservationIgnored private var airPlayHint = false
+  /// User intent: true from play until the user pauses/closes. Background,
+  /// interruptions and route changes must never override it (mirrors Playback).
+  @ObservationIgnored private(set) var wantsPlayback = false
+  @ObservationIgnored private var interruptedWhilePlaying = false
+  @ObservationIgnored private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
+  @ObservationIgnored private var tokens = [NSObjectProtocol]()
+  @ObservationIgnored private var remoteRegistrations = [(MPRemoteCommand, Any)]()
 
   func load(_ stream: Stream, muted: Bool = false, airPlay: Bool = false, work: Work? = nil) {
     stop()
+    wantsPlayback = true
+    userPaused = false
     self.stream = stream
     self.work = work
     self.airPlayHint = airPlay
@@ -541,12 +558,15 @@ final class TrailerPlayer {
         guard let self, let player, self.player === player, self.pendingSeek == nil,
               player.currentItem?.status == .readyToPlay, Date() > self.replacingUntil else { return }
         self.userPaused = player.timeControlStatus == .paused
+        self.wantsPlayback = !self.userPaused
       }
     }
     route = player.observe(\.isExternalPlaybackActive, options: [.initial, .new]) {
       [weak self] _, _ in
       Task { @MainActor in self?.routeChanged() }
     }
+    registerSessionObservers(player: player)
+    registerRemoteCommands()
     player.playImmediately(atRate: 1)
   }
 
@@ -638,7 +658,7 @@ final class TrailerPlayer {
     player.replaceCurrentItem(with:item)
     if seconds.isFinite, seconds > 0 {
       seek(to:seconds)
-    } else if !userPaused {
+    } else if wantsPlayback, !userPaused {
       player.playImmediately(atRate:1)
     }
   }
@@ -707,13 +727,17 @@ final class TrailerPlayer {
 
   func toggle() {
     guard let player else { return }
-    if player.timeControlStatus == .paused {
+    if player.timeControlStatus == .paused || !wantsPlayback {
       userPaused = false
+      wantsPlayback = true
+      try? AVAudioSession.sharedInstance().setActive(true)
       player.playImmediately(atRate: 1)
     } else {
       userPaused = true
+      wantsPlayback = false
       player.pause()
     }
+    publishNowPlaying()
   }
 
   func seek(to seconds: Double) {
@@ -730,14 +754,136 @@ final class TrailerPlayer {
         guard let self, let player, let item, self.player === player,
               self.pendingSeek == operation, player.currentItem === item else { return }
         self.pendingSeek = nil
-        guard finished, !self.userPaused else { return }
+        guard finished, self.wantsPlayback, !self.userPaused else { return }
         player.playImmediately(atRate:1)
       }
     }
   }
 
+  // MARK: Background / interruption / lock-screen (mirrors Playback)
+
+  private func registerSessionObservers(player: AVPlayer) {
+    let session = AVAudioSession.sharedInstance()
+    let center = NotificationCenter.default
+    tokens.append(center.addObserver(
+      forName: AVAudioSession.interruptionNotification, object: session, queue: .main
+    ) { [weak self] note in
+      Task { @MainActor in
+        guard let self, self.player === player,
+          let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+          let kind = AVAudioSession.InterruptionType(rawValue: raw) else { return }
+        if kind == .began {
+          self.interruptedWhilePlaying = self.playing || player.rate > 0
+          return
+        }
+        let shouldResume = self.interruptedWhilePlaying || self.wantsPlayback
+        self.interruptedWhilePlaying = false
+        guard kind == .ended, shouldResume, !self.userPaused else { return }
+        try? AVAudioSession.sharedInstance().setActive(true)
+        player.playImmediately(atRate: 1)
+      }
+    })
+    tokens.append(center.addObserver(
+      forName: AVAudioSession.routeChangeNotification, object: session, queue: .main
+    ) { [weak self] _ in
+      Task { @MainActor in
+        guard let self, self.player === player else { return }
+        if self.wantsPlayback, !self.userPaused,
+           player.timeControlStatus == .paused,
+           player.currentItem?.status == .readyToPlay, self.pendingSeek == nil {
+          try? AVAudioSession.sharedInstance().setActive(true)
+          player.playImmediately(atRate: 1)
+        }
+      }
+    })
+  }
+
+  private func registerRemoteCommands() {
+    let remote = MPRemoteCommandCenter.shared()
+    let commands: [(MPRemoteCommand, Int)] = [
+      (remote.playCommand, 1), (remote.pauseCommand, 2),
+      (remote.togglePlayPauseCommand, 3),
+    ]
+    for (command, action) in commands {
+      command.isEnabled = true
+      let token = command.addTarget { [weak self] _ in
+        Task { @MainActor in
+          guard let self, let player = self.player else { return }
+          switch action {
+          case 1:
+            self.userPaused = false
+            self.wantsPlayback = true
+            try? AVAudioSession.sharedInstance().setActive(true)
+            player.playImmediately(atRate: 1)
+          case 2:
+            self.userPaused = true
+            self.wantsPlayback = false
+            player.pause()
+          default:
+            self.toggle()
+          }
+          self.publishNowPlaying()
+        }
+        return .success
+      }
+      remoteRegistrations.append((command, token))
+    }
+  }
+
+  /// Backgrounding/locking must never stop a trailer the user started.
+  /// The relay lives in this process, so hold a background task and
+  /// re-assert the audio session while intent is playing.
+  func backgroundTransition(background: Bool) {
+    guard player != nil else { return }
+    if background {
+      guard wantsPlayback || relay != nil else { return }
+      beginBackgroundKeeper()
+      try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+      try? AVAudioSession.sharedInstance().setActive(true)
+      if wantsPlayback, !userPaused, player?.timeControlStatus == .paused,
+         player?.currentItem?.status == .readyToPlay, pendingSeek == nil {
+        player?.playImmediately(atRate: 1)
+      }
+    } else {
+      endBackgroundKeeper()
+      if wantsPlayback, !userPaused, player?.timeControlStatus == .paused,
+         player?.currentItem?.status == .readyToPlay, pendingSeek == nil {
+        try? AVAudioSession.sharedInstance().setActive(true)
+        player?.playImmediately(atRate: 1)
+      }
+    }
+    publishNowPlaying()
+  }
+
+  private func beginBackgroundKeeper() {
+    guard backgroundTask == .invalid else { return }
+    backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "RezkaLTTrailer") {
+      [weak self] in
+      Task { @MainActor in
+        guard let self else { return }
+        self.endBackgroundKeeper()
+        if self.player != nil, self.wantsPlayback || self.relay != nil {
+          self.beginBackgroundKeeper()
+        }
+      }
+    }
+  }
+
+  private func endBackgroundKeeper() {
+    guard backgroundTask != .invalid else { return }
+    UIApplication.shared.endBackgroundTask(backgroundTask)
+    backgroundTask = .invalid
+  }
+
   func stop() {
     let releaseAudio = player != nil
+    wantsPlayback = false
+    interruptedWhilePlaying = false
+    endBackgroundKeeper()
+    for token in tokens { NotificationCenter.default.removeObserver(token) }
+    tokens = []
+    for (command, token) in remoteRegistrations { command.removeTarget(token) }
+    remoteRegistrations = []
     pendingSeek = nil
     replacingUntil = .distantPast
     metadataTask?.cancel()
@@ -845,7 +991,7 @@ enum TrailerStream {
       "racyCheckOk": true,
     ]
     guard let payload = try? JSONSerialization.data(withJSONObject: body) else { return nil }
-    var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 5.5)
+    var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 4)
     request.httpMethod = "POST"
     request.httpBody = payload
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")

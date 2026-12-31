@@ -446,7 +446,8 @@ extension Playback {
             return
           }
           try Task.checkCancellation()
-          let server = try CaptionServer(source:Stream(url:file), cues:[], duration:0, virtual:movie)
+          if movie.duration > 0 { self.duration = movie.duration }
+          let server = try CaptionServer(source:Stream(url:file), cues:[], duration:movie.duration, virtual:movie)
           do {
             let url = try await Deadline.run(4) { try await server.open(localOnly:!airPlay) }
             guard !Task.isCancelled, let self, self.serial == token, !self.closed else { server.close(); return }

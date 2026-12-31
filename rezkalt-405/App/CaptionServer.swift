@@ -14,7 +14,9 @@ final class CaptionServer: @unchecked Sendable {
     private let audio: URL?
     private let virtual: VirtualMovie?
     private var segmentDuration: Double {
-        duration.isFinite && duration > 0 ? duration : 3600
+        if duration.isFinite && duration > 0 { return duration }
+        if let known = virtual?.duration, known.isFinite, known > 0 { return known }
+        return 3600
     }
     private var fileName: String {
         if virtual != nil { return "file.mp4" }

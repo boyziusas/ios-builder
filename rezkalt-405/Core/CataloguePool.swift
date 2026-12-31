@@ -20,7 +20,7 @@ actor CataloguePool {
       return items
     }
     let job = Task(priority:.utility) {
-      let batch = try? await Deadline.run(7.5) { try await Self.fetch(server) }
+      let batch = try? await Deadline.run(4) { try await Self.fetch(server) }
       if let value = batch, !value.items.isEmpty { return value }
       if let previous, Date().timeIntervalSince(previous.0) < 900 { return previous.1 }
       return Shelf(items:[],genres:[],more:false)
@@ -67,7 +67,7 @@ actor CataloguePool {
     case .auto: throw Problem.missing
     case .lookMovie:
       return try await Deadline.firstValid(LookMovie.hosts) { home in
-        let (body,final) = try await Net.text(home, seconds: 6)
+        let (body,final) = try await Net.text(home, seconds: 4)
         guard LookMovie.origin(final) == home else { throw Problem.page }
         let rows = LookMovie.parse(body,at:final)
         guard !rows.isEmpty else { throw Problem.missing }
@@ -77,7 +77,7 @@ actor CataloguePool {
       let choices = server == .filmuxCC ? Filmux.ccHosts :
         [server == .ziuri ? Filmux.ziuri : server == .filmaiTO ? Filmux.filmaiTO : Filmux.home]
       return try await Deadline.firstValid(choices) { home in
-        let (body,final) = try await Net.text(home, seconds: 6)
+        let (body,final) = try await Net.text(home, seconds: 4)
         guard Filmux.sameSite(final,home) else { throw Problem.page }
         let rows = IndependentCatalog.parse(body,at:final)
         guard !rows.items.isEmpty else { throw Problem.missing }
@@ -88,7 +88,7 @@ actor CataloguePool {
     case .sevenMovies: origin = SevenMovies.home
     case .cineLite: origin = URL(string:"https://cinelite.st/")!
     }
-    let (body,final) = try await Net.text(origin, seconds: 6)
+    let (body,final) = try await Net.text(origin, seconds: 4)
     guard final.scheme == "https", final.user == nil, final.password == nil, final.port == nil,
           sameOrigin(final, origin) || (server == .movy && Movy.origin(final)) else { throw Problem.page }
     let rows = server == .huraWatch ? PushCatalog.parse(body) : linked(body,at:final,server:server)

@@ -13,6 +13,9 @@ struct VirtualMovie: Sendable {
   private var packets: [Packet] = []
   private(set) var count: Int
   private(set) var reusedIndex = false
+  /// Known from the index/header even before AVPlayerItem is ready, so
+  /// the AirPlay timeline and Now Playing are never empty for MKV.
+  var duration: Double = 0
 
   init(header: Data, data: Data, capacity: Int = 0) {
     self.init(header:header,data:MovieBytes(data),capacity:capacity)
@@ -73,6 +76,22 @@ struct VirtualMovie: Sendable {
 // The index contains the fast-start header, 64-bit source offsets, sizes and
 // inline subtitle / NAL data. Never serialize a file handle or a movie buffer.
 extension VirtualMovie {
+  /// mvhd timescale/duration from the generated fast-start header.
+  static func headerDuration(_ header: Data) -> Double {
+    let bytes = [UInt8](header.prefix(4096))
+    guard bytes.count > 24 else { return 0 }
+    for i in 0...(bytes.count - 24) where bytes[i] == 0x6d && bytes[i+1] == 0x76
+        && bytes[i+2] == 0x68 && bytes[i+3] == 0x64 {
+      func u32(_ at: Int) -> UInt32 {
+        (UInt32(bytes[at]) << 24) | (UInt32(bytes[at+1]) << 16)
+          | (UInt32(bytes[at+2]) << 8) | UInt32(bytes[at+3])
+      }
+      let timescale = u32(i + 16), length = u32(i + 20)
+      guard timescale > 0, length > 0 else { return 0 }
+      return Double(length) / Double(timescale)
+    }
+    return 0
+  }
   private static let recordLimit = 6_000_000
 
   // Non-cryptographic checksum to catch damage to the local index.
@@ -158,6 +177,7 @@ extension VirtualMovie {
       }
       guard cursor == end, movie.count == total else { throw invalid }
       movie.reusedIndex = true
+      movie.duration = Self.headerDuration(movie.header)
       return movie
     }
   }

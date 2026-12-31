@@ -113,6 +113,8 @@ struct TypeBar: View {
     }
   }
   private var position: Int { order.firstIndex(of: kind) ?? 0 }
+  @State private var dragTranslation: CGFloat?
+  @State private var dragStart: Int?
 
   var body: some View {
     let _ = prefs.language
@@ -124,8 +126,14 @@ struct TypeBar: View {
       GeometryReader { bounds in
         let width = bounds.size.width
         let segment = max((width - 6) / CGFloat(order.count), 1)
-        let resting = CGFloat(position) * segment
-        let offset = resting
+        // Anchor to where the drag started: live selection changes `kind`
+        // (and thus `position`) mid-drag, and the capsule must not jump.
+        let resting = CGFloat(dragStart ?? position) * segment
+        // Drag-and-drop: capsule follows the finger, clamped to the bar;
+        // selection commits live as it crosses segment centres.
+        let offset = dragTranslation.map {
+          min(max(resting + $0, 0), segment * CGFloat(order.count - 1))
+        } ?? CGFloat(position) * segment
         let active = min(max(Int((offset / segment).rounded()), 0), order.count - 1)
         ZStack(alignment: .leading) {
           Capsule().fill(.thinMaterial)
@@ -151,7 +159,33 @@ struct TypeBar: View {
         .glassEffect(.regular, in: .capsule)
         .overlay(Capsule().strokeBorder(Color.primary.opacity(0.22), lineWidth: 0.5))
         .contentShape(Capsule())
+        .scaleEffect(dragTranslation == nil ? 1 : 1.03)
         .animation(reduced ? nil : .snappy(duration: 0.22), value: kind)
+        .gesture(
+          // Horizontal-only drag with a minimum distance, so vertical
+          // grid scrolling starting on the bar is never stolen and taps
+          // on the segment buttons still work.
+          DragGesture(minimumDistance: 12)
+            .onChanged { value in
+              guard abs(value.translation.width) > abs(value.translation.height) else {
+                dragTranslation = nil
+                dragStart = nil
+                return
+              }
+              if dragStart == nil { dragStart = position }
+              dragTranslation = value.translation.width
+              let target = min(max(Int(((resting + value.translation.width) / segment).rounded()), 0), order.count - 1)
+              if order[target] != kind { kind = order[target] }
+            }
+            .onEnded { value in
+              let target = min(max(Int(((resting + value.translation.width) / segment).rounded()), 0), order.count - 1)
+              if abs(value.translation.width) > abs(value.translation.height) {
+                choose(order[target])
+              }
+              dragTranslation = nil
+              dragStart = nil
+            }
+        )
       }.frame(height: 46)
         .accessibilityElement(children: .contain)
         .sensoryFeedback(.selection, trigger: kind)

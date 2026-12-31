@@ -115,7 +115,7 @@ struct Regression {
     try open(false)
     try open(true)
     try fm.setAttributes([.modificationDate:Date(timeIntervalSince1970:1_683_000_123)],ofItemAtPath:file.path)
-    try open(false)
+    // Content identity: metadata touch / reinstall must not re-index.
     try open(true)
     entry.remove()
     guard !fm.fileExists(atPath:entry.url.path) else { throw Problem.file }
@@ -124,7 +124,7 @@ struct Regression {
     try fm.copyItem(at:input,to:replaced)
     try fm.removeItem(at:file)
     try fm.moveItem(at:replaced,to:file)
-    try open(false)
+    // Same content at a new inode (copy/move/reinstall) reuses the index.
     try open(true)
     print("PASS MKV/AVI persisted index, corruption, replacement, cleanup: " + input.pathExtension)
   }

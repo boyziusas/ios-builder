@@ -133,7 +133,7 @@ assert remux.index('cache?.load(input)') < remux.index('progress?(0)') < remux.i
 assert 'cache?.save(movie,for:input)' in remux and 'movieIndex?.remove()' in code("App/Transfers.swift")
 print("PASS persisted container indexes, cache hit before progress, cleanup on deletion")
 
-# 4.0.9 fixes
+# 4.0.10 fixes
 assert 'systemImage: "person.crop.circle"' in profile and "person.circle.fill" not in profile
 assert "MiniGlassSheet" in sheet and "ultraThinMaterial" in sheet
 assert "struct DownloadPicker" in sheet and "HLS (.movpkg)" in sheet
@@ -146,4 +146,14 @@ assert "visibleTitleVariants" in code("Core/Presentation.swift")
 assert "canMerge" in code("Core/Series.swift") and "TitleSanitizer" in code("Core/StoryText.swift")
 assert "NativeTrailerView" in code("App/TrailerScreen.swift")
 assert "Ieškoti „YouTube“" not in code("App/TrailerScreen.swift")
-print("PASS 4.0.9 AirPlay, UI, catalog and download fixes")
+trailer = code("App/TrailerScreen.swift")
+assert "wantsPlayback" in trailer and "backgroundTransition" in trailer
+assert "interruptionNotification" in trailer and "MPRemoteCommandCenter" in trailer
+assert "scenePhase != .background" in trailer
+assert "Deadline.run(4)" in code("Core/CataloguePool.swift")
+assert "DragGesture(minimumDistance: 12)" in code("App/Home.swift")
+assert "fingerprint" in code("Core/MovieIndex.swift")
+assert "st_ctimespec" in code("Core/MovieIndex.swift")  # legacy migration only
+assert "headerDuration" in code("Core/VirtualMovie.swift")
+assert "movie.duration" in code("App/DocumentPicker.swift")
+print("PASS 4.0.10 AirPlay, UI, catalog and download fixes")

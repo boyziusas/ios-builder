@@ -140,8 +140,12 @@ final class PlaybackSession {
        (before?[MPMediaItemPropertyArtwork] as? MPMediaItemArtwork) !== (identity[MPMediaItemPropertyArtwork] as? MPMediaItemArtwork) {
       item.nowPlayingInfo = identity
     }
-    guard current === playback, item.status == .readyToPlay else { return }
-    let now = playback.seeking ? playback.position : item.currentTime().seconds
+    guard current === playback else { return }
+    // Publish even before the (receiver) item is ready: known duration
+    // and position keep lock-screen/AirPlay timeline populated.
+    let itemTime = item.currentTime().seconds
+    let now = playback.seeking || item.status != .readyToPlay || !itemTime.isFinite
+      ? playback.position : itemTime
     let clock = TransportTime(time: now, duration: item.duration.seconds, remembered: playback.duration)
     let running = playback.player.timeControlStatus == .playing
     let center = MPNowPlayingInfoCenter.default()

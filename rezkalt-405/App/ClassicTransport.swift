@@ -117,7 +117,10 @@ struct ClassicTransport: View {
         return VStack(spacing: compact ? 2 : 5) {
             topRow
             Spacer(minLength:0)
+            // AirPlay placeholder draws a large TV icon dead-centre;
+            // centre controls overlapped it. Drop them below the icon.
             playKeys(compact:compact)
+                .offset(y: external ? (compact ? 44 : 84) : 0)
             Spacer(minLength:0)
             if size.height >= 330 {
                 HStack(spacing:6) {

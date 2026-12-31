@@ -337,7 +337,9 @@ final class Feed {
     let additions:Task<Shelf,Never>? = aggregate ? Task(priority:.utility) {
       await CataloguePool.all(kind:kind,genre:filter,force:force)
     } : nil
-    defer { additions?.cancel() }
+    // NOTE: additions is deliberately not cancelled on return: the
+    // aggregate appends late in its own task (see below) and must not
+    // hold `loading` or first paint. Marker checks discard stale work.
     do {
       var next:Shelf
       do {
@@ -349,19 +351,31 @@ final class Feed {
       }
       guard request == marker, !Task.isCancelled else { return false }
       await update(next, index: index, marker: marker)
-      // First usable result is already visible. Append late catalogues once, in
-      // source order, preserving the existing rows, pinned posters and scroll.
-      // Posterless rows stay out of the grid (BrowseIndex filter), as before.
-      if let extra = await additions?.value, !extra.items.isEmpty, extra.items != next.items {
-        guard request == marker, !Task.isCancelled else { return false }
-        var expanded = self.index.shelf
-        var known = Set(expanded.items.map(\.id))
-        expanded.items += extra.items.filter { known.insert($0.id).inserted }
-        expanded.genres += extra.genres
-        guard request == marker, !Task.isCancelled else { return false }
-        let ready = await BrowseIndex.including(expanded, prior: self.index, genre: genre, home: term.isEmpty && index == 1 && path == "/" && genre == nil)
-        guard request == marker, !Task.isCancelled else { return false }
-        self.index = ready
+      // First usable result is already visible and `loading` clears when
+      // this function returns. Append late catalogues once, in source
+      // order, in a detached task so the aggregate (up to ~4s) never
+      // blocks first paint or holds the spinner. Posterless rows stay
+      // out of the grid (BrowseIndex filter), as before.
+      if let additions {
+        let nextItems = next.items
+        let home = term.isEmpty && index == 1 && path == "/" && genre == nil
+        Task(priority: .utility) { [weak self] in
+          let extra = await additions.value
+          guard let self, self.request == marker,
+                !extra.items.isEmpty, extra.items != nextItems else { return }
+          var expanded = self.index.shelf
+          var known = Set(expanded.items.map(\.id))
+          expanded.items += extra.items.filter { known.insert($0.id).inserted }
+          expanded.genres += extra.genres
+          guard self.request == marker else { return }
+          let ready = await BrowseIndex.including(expanded, prior: self.index, genre: self.genre, home: home)
+          guard self.request == marker else { return }
+          self.index = ready
+          if home {
+            if self.hero != ready.hero { self.hero = ready.hero }
+            if self.picks != ready.picks { self.picks = ready.picks }
+          }
+        }
       }
       guard request == marker, !Task.isCancelled else { return false }
       issue = nil

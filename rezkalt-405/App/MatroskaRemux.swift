@@ -896,6 +896,7 @@ enum MatroskaRemux {
     guard !data.failed else { throw Issue.corrupt }
     progress?(0.98)
     var movie = VirtualMovie(header: header, data: storage, capacity: trackSamples.reduce(0) { $0 + $1.count })
+    movie.duration = duration
     for chunk in chunks {
       try Task.checkCancellation()
       for index in chunk.samples {

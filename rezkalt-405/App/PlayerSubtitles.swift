@@ -388,7 +388,9 @@ extension Playback {
         }
         if relay != nil && !force { return }
         if relayPreparing && !force { return }
-        let duration = player.currentItem?.duration.seconds ?? 0
+        let itemDuration = player.currentItem?.duration.seconds ?? 0
+        let duration = itemDuration.isFinite && itemDuration > 0 ? itemDuration
+            : max(self.duration, virtualMovie?.duration ?? 0)
         let imported = cues
         let importedLanguage = captionTag
         let virtual = virtualMovie

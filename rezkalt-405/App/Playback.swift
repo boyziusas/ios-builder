@@ -410,7 +410,10 @@ final class Playback: Identifiable {
     wantsPlayback = autoplay
     durationLoad?.cancel()
     seekExpiry?.cancel()
-    resolvedDuration = 0
+    // Relay/AirPlay installs for the same title must not wipe the known
+    // duration: the receiver item often reports unknown duration, and
+    // the timeline went empty. Remember it across installs.
+    resolvedDuration = timeKey == ticket.key.id ? duration : 0
     if timeKey != ticket.key.id {
       timeKey = ticket.key.id
       duration = 0
@@ -1244,7 +1247,8 @@ final class Playback: Identifiable {
   }
 
   private func updateDuration(_ item: AVPlayerItem) {
-    let time = TransportTime(time: position, duration: item.duration.seconds, remembered: resolvedDuration)
+    let remembered = resolvedDuration > 0 ? resolvedDuration : (virtualMovie?.duration ?? 0)
+    let time = TransportTime(time: position, duration: item.duration.seconds, remembered: remembered)
     if let length = time.length, !invalidDuration(length), length != duration { duration = length }
   }
 
@@ -1263,8 +1267,12 @@ final class Playback: Identifiable {
   }
 
   func tick(_ seconds: Double) {
-    guard seconds.isFinite, seconds >= 0, player.currentItem?.status == .readyToPlay else { return }
-    guard !closed, readyMarker == serial else { return }
+    guard seconds.isFinite, seconds >= 0 else { return }
+    // During AirPlay the receiver item may never report readyToPlay on
+    // the phone and periodic callbacks are suppressed; the external
+    // clock must still move position/duration/timeline.
+    guard player.currentItem?.status == .readyToPlay || external else { return }
+    guard !closed, readyMarker == serial || external else { return }
     if invalidDuration(player.currentItem?.duration.seconds ?? 0) {
       readyMarker = nil
       failed()
