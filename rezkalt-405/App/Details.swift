@@ -347,7 +347,7 @@ private struct DetailPage: View {
               showTrailer = true
             })
             .sheet(isPresented:$watchOpen,onDismiss:presentSelection) {
-              WatchServers(current:prefs.server,scan:scan,work:current,posterKey:posterKey,choose:{ next in
+              WatchServers(current:prefs.server,work:current,posterKey:posterKey,scan:scan,choose:{ next in
                 stagedServer = next
                 watchOpen = false
               },direct:{
@@ -365,7 +365,7 @@ private struct DetailPage: View {
             .sheet(isPresented:$downloadOpen) {
               DownloadPicker(
                 work: current, episode: episode, prepared: source,
-                scan: scan, posterKey: posterKey,
+                posterKey: posterKey, scan: scan,
                 confirm: { plan, stream in
                   downloadOpen = false
                   transfers.start(key, episode: episode, source: stream,
