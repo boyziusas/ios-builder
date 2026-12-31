@@ -451,7 +451,7 @@ extension Playback {
           let server = try CaptionServer(source:Stream(url:file), cues:[], duration:movie.duration, virtual:movie)
           do {
             let url = try await Deadline.run(4) { try await server.open(localOnly:!airPlay) }
-            guard !Task.isCancelled, let self, self.serial == token, !self.closed else { server.close(); return }
+            guard !Task.isCancelled, self.serial == token, !self.closed else { server.close(); return }
             self.containerServer?.close()
             self.containerServer = server
             self.virtualMovie = movie
