@@ -12,19 +12,21 @@ private final class ImageMemory: @unchecked Sendable {
 
 actor Images {
   static let shared = Images()
+  nonisolated static let diskDirectory = URL.cachesDirectory.appendingPathComponent("Images124")
   private nonisolated let memory = ImageMemory()
   private var active = [String: Task<UIImage?, Never>]()
+  private var networkActive = Set<String>()
   private let session: URLSession
 
   init() {
     let config = URLSessionConfiguration.default
     config.urlCache = URLCache(
-      memoryCapacity: 8_000_000, diskCapacity: 200_000_000,
-      directory: URL.cachesDirectory.appendingPathComponent("Images124"))
+      memoryCapacity: 12_000_000, diskCapacity: 250_000_000,
+      directory: Self.diskDirectory)
     config.requestCachePolicy = .returnCacheDataElseLoad
-    config.timeoutIntervalForRequest = 4
-    config.timeoutIntervalForResource = 6
-    config.httpMaximumConnectionsPerHost = 5
+    config.timeoutIntervalForRequest = 8
+    config.timeoutIntervalForResource = 12
+    config.httpMaximumConnectionsPerHost = 6
     config.allowsCellularAccess = true
     session = URLSession(configuration: config)
   }
@@ -32,6 +34,16 @@ actor Images {
   nonisolated func clearMemory() {
     memory.cache.removeAllObjects()
     memory.pins.removeAllObjects()
+  }
+
+  func clearCache() {
+    for task in active.values { task.cancel() }
+    active.removeAll()
+    networkActive.removeAll()
+    memory.cache.removeAllObjects()
+    memory.pins.removeAllObjects()
+    session.configuration.urlCache?.removeAllCachedResponses()
+    try? FileManager.default.removeItem(at: Self.diskDirectory)
   }
 
   nonisolated func cached(_ url: URL, hero: Bool) -> UIImage? {
@@ -59,10 +71,10 @@ actor Images {
       return await image(url,hero:large) ?? preview(key,large:large)
     }
     let first = work.poster.map(HTML.upgraded)
-    var candidates = [first,PosterPolicy.fallback(work).map(HTML.upgraded),work.poster].compactMap { $0 }
+    var candidates = [first, work.poster, PosterPolicy.fallback(work).map(HTML.upgraded), PosterPolicy.fallback(work)].compactMap { $0 }
     var seen = Set<URL>()
     var best: (url:URL, art:UIImage, score:Int)?
-    for pass in 0...1 {
+    for pass in 0...2 {
       for url in candidates where seen.insert(url).inserted {
         guard !Task.isCancelled else { return nil }
         guard let art = await image(url,hero:large), let cg = art.cgImage else { continue }
@@ -70,13 +82,25 @@ actor Images {
         if score > (best?.score ?? -1) { best = (url,art,score) }
         if score >= (large ? 900 : 450) { break }
       }
-      if pass == 1 || (best?.score ?? 0) >= (large ? 900 : 450) { break }
-      let match = try? await Deadline.run(best == nil ? 3.2 : 0.55) { await TitleDirectory.shared.entry(work) }
-      candidates = [match?.poster.map(HTML.upgraded),match?.poster].compactMap { $0 }
+      if (best?.score ?? 0) >= (large ? 900 : 450) || pass == 2 { break }
+      if pass == 0 {
+        let match = try? await Deadline.run(best == nil ? 4.5 : 0.7) { await TitleDirectory.shared.entry(work) }
+        let imdbID = match?.imdb ?? ScreenMetadata.explicitID(work)
+        let extra = imdbID.flatMap { URL(string: "https://images.metahub.space/poster/large/\($0)/img") }
+        let medium = imdbID.flatMap { URL(string: "https://images.metahub.space/poster/medium/\($0)/img") }
+        candidates = [match?.poster.map(HTML.upgraded), match?.poster, extra, medium].compactMap { $0 }
+      } else if best == nil {
+        let query = work.englishName ?? work.originalName ?? work.showName
+        let hits = (try? await Deadline.run(4.0) { await FilmIndex.search(query) }) ?? []
+        let match = TitleDirectory.match(work, in: hits)
+        let imdbPoster = match?.imdbKey.flatMap { URL(string: "https://images.metahub.space/poster/medium/\($0)/img") }
+        candidates = [match?.poster.map(HTML.upgraded), match?.poster, imdbPoster].compactMap { $0 }
+      }
     }
     guard !Task.isCancelled, let best else { return nil }
-    if let installed = pinned(key), installed != best.url {
-      return await image(installed,hero:large) ?? preview(key,large:large)
+    if let installed = pinned(key), installed != best.url,
+       let cachedInstalled = await image(installed,hero:large) ?? preview(key,large:large) {
+      return cachedInstalled
     }
     memory.pins.setObject(best.url as NSURL, forKey:key as NSString)
     return best.art
@@ -90,26 +114,62 @@ actor Images {
     return image.jpegData(compressionQuality: 0.95)
   }
 
+  private nonisolated func cachedDiskBytes(for addresses: [URL]) -> Data? {
+    guard let cache = session.configuration.urlCache else { return nil }
+    for address in addresses where !address.isFileURL {
+      var request = URLRequest(url: address)
+      request.setValue("image/*", forHTTPHeaderField: "Accept")
+      if let data = cache.cachedResponse(for: request)?.data, !data.isEmpty { return data }
+    }
+    return nil
+  }
+
+  private nonisolated static func decodeImage(_ data: Data, size: Int, local: Bool) -> UIImage? {
+    guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+          let props = CGImageSourceCopyPropertiesAtIndex(source,0,nil) as? [CFString:Any],
+          let width = props[kCGImagePropertyPixelWidth] as? Int,
+          let height = props[kCGImagePropertyPixelHeight] as? Int,
+          PosterPolicy.accepts(width:width,height:height,local:local)
+    else { return nil }
+    let options: [CFString: Any] = [
+      kCGImageSourceCreateThumbnailFromImageAlways: true,
+      kCGImageSourceCreateThumbnailWithTransform: true,
+      kCGImageSourceShouldCacheImmediately: true,
+      kCGImageSourceThumbnailMaxPixelSize: min(size,max(width,height)),
+    ]
+    guard let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+    return UIImage(cgImage: cg)
+  }
+
   func image(_ url: URL, hero: Bool, portrait: Bool = false) async -> UIImage? {
     guard !Task.isCancelled else { return nil }
     let size = hero ? 2048 : 780
     let key = url.absoluteString + "#\(size)" + (portrait ? "-person" : "")
     if let hit = memory.cache.object(forKey: key as NSString) { return hit }
     if let hit = active[key] { return await hit.value }
-    // A scroll can create dozens of cells. Only visible requests wait for a free slot.
-    while !url.isFileURL && active.count >= (hero ? 10 : 8) {
+    let addresses = PosterPolicy.variants(url,hero:hero,person:portrait)
+    // Serve disk-cached posters immediately without waiting for a network slot.
+    if !url.isFileURL, let diskData = cachedDiskBytes(for: addresses) {
+      if let decoded = Self.decodeImage(diskData, size: size, local: false),
+         let cg = decoded.cgImage {
+        memory.cache.setObject(decoded, forKey: key as NSString, cost: cg.bytesPerRow * cg.height)
+        return decoded
+      }
+    }
+    // A scroll can create dozens of cells. Only network requests wait for a free slot.
+    while !url.isFileURL && networkActive.count >= (hero ? 10 : 8) {
       do { try await Task.sleep(for:.milliseconds(55)) } catch { return nil }
       if let hit = memory.cache.object(forKey: key as NSString) { return hit }
       if let hit = active[key] { return await hit.value }
     }
     guard !Task.isCancelled else { return nil }
+    if !url.isFileURL { networkActive.insert(key) }
     let task = Task.detached(priority: hero ? .userInitiated : .medium) {
       [session] () -> UIImage? in
-      let addresses = PosterPolicy.variants(url,hero:hero,person:portrait)
       let start = Date()
       for address in addresses {
         let data:Data
-        if Task.isCancelled || Date().timeIntervalSince(start) >= 5 { return nil }
+        if Task.isCancelled || Date().timeIntervalSince(start) >= 10 { return nil }
         var request = URLRequest(url:address)
         request.setValue("image/*",forHTTPHeaderField:"Accept")
         if address.isFileURL {
@@ -118,30 +178,22 @@ actor Images {
           data = bytes
         } else {
           guard let (bytes,response) = try? await session.data(for:request),
-            let http = response as? HTTPURLResponse, http.statusCode == 200,
-            http.url?.scheme == "https", bytes.count <= 25_000_000 else {
-              session.configuration.urlCache?.removeCachedResponse(for:request)
+            let http = response as? HTTPURLResponse else {
+              // Do not evict existing disk cache on transient offline/timeout errors.
               continue
+          }
+          guard http.statusCode == 200, http.url?.scheme == "https", bytes.count <= 25_000_000 else {
+            if [404, 410].contains(http.statusCode) {
+              session.configuration.urlCache?.removeCachedResponse(for:request)
+            }
+            continue
           }
           data = bytes
         }
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-              let props = CGImageSourceCopyPropertiesAtIndex(source,0,nil) as? [CFString:Any],
-              let width = props[kCGImagePropertyPixelWidth] as? Int,
-              let height = props[kCGImagePropertyPixelHeight] as? Int,
-              PosterPolicy.accepts(width:width,height:height,local:address.isFileURL)
-        else {
-          if !address.isFileURL { session.configuration.urlCache?.removeCachedResponse(for:request) }
-          continue
-        }
-        let options: [CFString: Any] = [
-          kCGImageSourceCreateThumbnailFromImageAlways: true,
-          kCGImageSourceCreateThumbnailWithTransform: true,
-          kCGImageSourceShouldCacheImmediately: true,
-          kCGImageSourceThumbnailMaxPixelSize: min(size,max(width,height)),
-        ]
-        if let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) {
-          return UIImage(cgImage: cg)
+        if let decoded = Self.decodeImage(data, size: size, local: address.isFileURL) {
+          return decoded
+        } else if !address.isFileURL {
+          session.configuration.urlCache?.removeCachedResponse(for:request)
         }
       }
       return nil
@@ -149,6 +201,7 @@ actor Images {
     active[key] = task
     let value = await task.value
     active[key] = nil
+    networkActive.remove(key)
     if let value, let cg = value.cgImage {
       memory.cache.setObject(value, forKey: key as NSString, cost: cg.bytesPerRow * cg.height)
     }

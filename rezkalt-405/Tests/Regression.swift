@@ -145,6 +145,20 @@ struct Regression {
     let section = IndependentCatalog.sectionPage(links,at:listingBase,kind:.films,index:2)
     check(section?.absoluteString == "https://catalog.example/filmai/page/2/" &&
           IndependentCatalog.sectionPage(links,at:listingBase,kind:.shows,index:1) == nil,"typed same-origin category and pagination")
+    // CataloguePool aggregate: linked cards merge by id, posterless rows
+    // are kept in the shelf but never shown as grey tiles in the grid.
+    let poolLinks = "<a href=\"https://www.movy.sc/movie/1234567\"><img src=\"https://img.example/p.jpg\" alt=\"Banga\"></a>"
+    let poolCards = CataloguePool.linked(poolLinks, at: URL(string:"https://www.movy.sc/")!, server:.movy)
+    check(poolCards.count == 1 && poolCards.first?.poster != nil, "pool linked card keeps poster")
+    let combined = CataloguePool.combined(
+      [Shelf(items:[Work(path:"/filmas/a",title:"A",poster:URL(string:"https://img.example/a.jpg"))],genres:[],more:false),
+       Shelf(items:[Work(path:"/filmas/a",title:"A",poster:URL(string:"https://img.example/a.jpg"))],genres:[],more:false)], kind:.all, genre:nil)
+    check(combined.items.count == 1, "pool aggregate dedupes by id")
+    // home36 fast-start cache round-trips through Catalog.
+    let homeShelf = Shelf(items:[Work(path:"/filmas/a",title:"A",poster:URL(string:"https://img.example/a.jpg"))],genres:[],more:true)
+    await Catalog.shared.persistHome36(homeShelf)
+    check(await Catalog.shared.snapshotHome36()?.items.count == 1, "home36 cache persists first 36 cards")
+    check(TitleSanitizer.clean("Watch Pokémon free") == "Pokémon", "watch-free titles cleaned")
     let oldTitle = Work(path:"/filmas/winter",title:"Žiema",year:"2022")
     let newTitle = Work(path:"/filmas/spring",title:"Pavasaris",year:"2026")
     let tvTitle = Work(path:"/serialai/autumn",title:"Ruduo",year:"2026")

@@ -235,6 +235,10 @@ struct SafeZoneDemo: View {
 
 struct BehaviorSettings: View {
     @Environment(Preferences.self) private var preferences
+    @State private var cacheBytes: Int64 = 0
+    @State private var clearingCache = false
+    @State private var confirmClear = false
+    @State private var clearedNotice = false
     var body: some View {
         @Bindable var prefs = preferences
         Form {
@@ -271,12 +275,32 @@ struct BehaviorSettings: View {
                 Label(t("Pradinė kategorija", "Startup page"), systemImage: "square.grid.2x2")
             }
             Section {
-                CacheSettingsRow()
+                HStack {
+                    Label(t("Podėlio dydis", "Cache size"), systemImage: "internaldrive")
+                    Spacer()
+                    Text(ByteCountFormatter.string(fromByteCount: cacheBytes, countStyle: .file))
+                        .foregroundStyle(.secondary).monospacedDigit()
+                }
+                Button(role: .destructive) {
+                    confirmClear = true
+                } label: {
+                    HStack {
+                        Label(
+                            clearedNotice ? t("Podėlis išvalytas", "Cache cleared")
+                                : t("Išvalyti podėlį", "Clear cache"),
+                            systemImage: clearedNotice ? "checkmark.circle.fill" : "trash")
+                        if clearingCache {
+                            Spacer()
+                            ProgressView().controlSize(.small)
+                        }
+                    }
+                }.disabled(clearingCache)
             } header: {
-                Label(t("Podėlis", "Cache"), systemImage: "internaldrive")
+                Label(t("Podėlis", "Cache"), systemImage: "externaldrive")
             } footer: {
-                Text(t("Valymas neliečia atsisiuntimų ir importuotų failų.",
-                       "Clearing does not touch downloads or imported files."))
+                Text(t(
+                    "Išvalo viršelių, katalogo ir suderinamumo failų podėlį. Atsisiuntimai ir importuoti failai nebus paliesti.",
+                    "Clears artwork, catalog and compatibility caches. Downloads and imported files will not be touched."))
             }
             Section {
                 ShareLink(item: Diagnostics.exportFile()) {
@@ -298,7 +322,31 @@ struct BehaviorSettings: View {
                         "Išjungus nauji įrašai nebus pridedami prie „Tęsti žiūrėjimą“.",
                         "Turn off to stop adding new items to Continue watching."))
             }
-        }.modifier(OptionsStyle(title: t("Veikimas", "Behavior")))
+        }
+        .modifier(OptionsStyle(title: t("Veikimas", "Behavior")))
+        .task { cacheBytes = await AppCache.sizeInBytes() }
+        .confirmationDialog(
+            t("Išvalyti podėlį?", "Clear cache?"),
+            isPresented: $confirmClear,
+            titleVisibility: .visible
+        ) {
+            Button(t("Išvalyti", "Clear"), role: .destructive) {
+                clearingCache = true
+                Task {
+                    await AppCache.clear()
+                    cacheBytes = await AppCache.sizeInBytes()
+                    clearingCache = false
+                    clearedNotice = true
+                    try? await Task.sleep(for: .seconds(2.5))
+                    clearedNotice = false
+                }
+            }
+            Button(t("Atšaukti", "Cancel"), role: .cancel) {}
+        } message: {
+            Text(t(
+                "Atsisiuntimai ir importuoti failai nebus paliesti.",
+                "Downloads and imported files will not be touched."))
+        }
     }
 }
 
@@ -394,54 +442,49 @@ enum Diagnostics {
 // Cache size + clearing. Only regenerable caches: poster images, catalog
 // JSON and compatibility scratch. Downloads and imported files live
 // elsewhere and are never touched here.
-enum CacheStore {
+enum AppCache {
     static var directories: [URL] {
-        ["Images124", "catalog120", "Compatible"].map {
-            URL.cachesDirectory.appendingPathComponent($0)
-        }
+        let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        return [
+            Images.diskDirectory,
+            base.appendingPathComponent("catalog120", isDirectory: true),
+            URL.cachesDirectory.appendingPathComponent("Compatible", isDirectory: true),
+        ]
     }
-    static func size() -> Int64 {
-        var total: Int64 = 0
-        for dir in directories {
-            guard let files = FileManager.default.enumerator(
-                at: dir, includingPropertiesForKeys: [.fileSizeKey]) else { continue }
-            for case let file as URL in files {
-                total += Int64((try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+
+    static func sizeInBytes() async -> Int64 {
+        let folders = directories
+        let sharedDisk = Int64(URLCache.shared.currentDiskUsage)
+        return await Task.detached(priority: .utility) {
+            let fm = FileManager.default
+            var total = sharedDisk
+            var seen = Set<String>()
+            for folder in folders where seen.insert(folder.standardizedFileURL.path).inserted {
+                guard let enumerator = fm.enumerator(
+                    at: folder,
+                    includingPropertiesForKeys: [.isRegularFileKey, .totalFileAllocatedSizeKey, .fileSizeKey],
+                    options: [.skipsHiddenFiles]
+                ) else { continue }
+                while let item = enumerator.nextObject() as? URL {
+                    guard let values = try? item.resourceValues(forKeys: [.isRegularFileKey, .totalFileAllocatedSizeKey, .fileSizeKey]),
+                          values.isRegularFile == true else { continue }
+                    total += Int64(values.totalFileAllocatedSize ?? values.fileSize ?? 0)
+                }
             }
-        }
-        return total
+            return total
+        }.value
     }
-    static func clear() {
-        for dir in directories {
-            try? FileManager.default.removeItem(at: dir)
-        }
+
+    @MainActor static func clear() async {
+        await Images.shared.clearCache()
+        await Catalog.shared.clearCache()
+        await CataloguePool.shared.clearCache()
+        Feed.clearSearchCache()
         URLCache.shared.removeAllCachedResponses()
-        Images.shared.clearMemory()
+        let compatible = URL.cachesDirectory.appendingPathComponent("Compatible", isDirectory: true)
+        await Task.detached(priority: .utility) {
+            try? FileManager.default.removeItem(at: compatible)
+        }.value
     }
 }
 
-struct CacheSettingsRow: View {
-    @State private var bytes: Int64 = 0
-    @State private var cleared = false
-    var body: some View {
-        HStack {
-            Text(t("Podėlio dydis", "Cache size"))
-            Spacer()
-            Text(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))
-                .foregroundStyle(.secondary)
-        }
-        Button(role: .destructive) {
-            CacheStore.clear()
-            bytes = CacheStore.size()
-            cleared = true
-        } label: {
-            Label(t("Išvalyti podėlį", "Clear cache"), systemImage: "trash")
-        }
-        if cleared {
-            Text(t("Podėlis išvalytas.", "Cache cleared."))
-                .font(.footnote).foregroundStyle(.secondary)
-        }
-        Color.clear.frame(height: 0)
-            .task { bytes = CacheStore.size() }
-    }
-}

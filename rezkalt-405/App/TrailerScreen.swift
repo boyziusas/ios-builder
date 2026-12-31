@@ -1,8 +1,8 @@
 import SwiftUI
 import AVKit
+import MediaPlayer
 import WebKit
 import Observation
-import MediaPlayer
 
 struct TrailerScreen: View {
   let work: Work
@@ -52,16 +52,30 @@ struct TrailerScreen: View {
         .buttonStyle(.plain)
         .glassEffect(.regular, in: .circle)
         .accessibilityLabel(t("Uždaryti", "Close"))
-        Text(work.showName).font(.subheadline.weight(.semibold))
-          .lineLimit(1).minimumScaleFactor(0.82)
-          .frame(maxWidth: .infinity, alignment: .center)
+        HStack(spacing: 8) {
+          Artwork(work: title, posterKey: work.id)
+            .frame(width: 26, height: 39)
+            .clipShape(.rect(cornerRadius: 5))
+            .accessibilityHidden(true)
+          Text(title.primaryName(original: Preferences.shared.originalTitles))
+            .font(.subheadline.weight(.semibold))
+            .lineLimit(1).minimumScaleFactor(0.82)
+        }.frame(maxWidth: .infinity, alignment: .center)
         RoutePickerView()
           .frame(width: 44, height: 44)
           .glassEffect(.regular, in: .circle)
           .accessibilityLabel("AirPlay")
       }.padding(.horizontal, 16).padding(.vertical, 6)
       ZStack {
-        Color.black
+        // Ambient blended poster backdrop visible while loading, airplaying, or when unavailable.
+        Artwork(work: title, hero: true, posterKey: work.id)
+          .scaleEffect(1.08)
+          .blur(radius: 32)
+          .opacity(winner == 0 || airPlayActive ? 0.55 : 0.22)
+          .overlay(Color.black.opacity(0.45))
+          .clipped()
+          .ignoresSafeArea(edges: .bottom)
+          .allowsHitTesting(false)
         if winner != 1, let video = embedID {
           EmbeddedTrailer(videoID: video) { event in
             guard embedID == video else { return }
@@ -96,15 +110,16 @@ struct TrailerScreen: View {
         }
         if let player = trailer.player, winner != 2 {
           NativeTrailerView(player: player)
-            .opacity(winner == 1 ? 1 : 0)
+            .opacity(winner == 1 && !airPlayActive ? 1 : (winner == 1 ? 0.02 : 0))
             .allowsHitTesting(winner == 1)
             .task(id: ObjectIdentifier(player)) {
-              for _ in 0..<48 {
+              let attempts = airPlayActive ? 80 : 48
+              for _ in 0..<attempts {
                 if player.currentItem?.status == .failed {
                   nativeFailed()
                   return
                 }
-                if player.currentItem?.status == .readyToPlay && (player.timeControlStatus == .playing || player.currentTime().seconds > 0) {
+                if player.currentItem?.status == .readyToPlay && (player.timeControlStatus == .playing || player.currentTime().seconds > 0 || player.isExternalPlaybackActive) {
                   if winner == 0 {
                     winner = 1
                     embedID = nil
@@ -117,49 +132,59 @@ struct TrailerScreen: View {
               if winner == 0, !Task.isCancelled { nativeFailed() }
             }
         }
-        if searching, winner == 0 {
-          VStack {
-            Spacer()
-            HStack(spacing: 8) {
-              ProgressView().controlSize(.small).tint(.white)
-              Text(t("Ieškoma treilerio…", "Finding trailer…"))
-            }.font(.footnote).foregroundStyle(.white)
-              .padding(.horizontal, 12).padding(.vertical, 7)
-              .glassEffect(.regular.tint(.black.opacity(0.32)), in: .capsule)
-              .padding(.bottom, 12)
-          }.allowsHitTesting(false)
-        } else if phase >= 5, winner == 0, embedID == nil, trailer.player == nil {
-          VStack(spacing: 14) {
-            Text(t("Traileris nerastas", "Trailer not found"))
-              .font(.subheadline).multilineTextAlignment(.center)
-            Button(t("Bandyti dar kartą", "Try again")) {
-              ids = []
-              rejected = []
-              embedID = nil
-              embedManual = nil
-              winner = 0
-              searched = false
-              gathered = false
-              nativeTried = []
-              previewFailed = true
-              searching = false
-              phase = 0
-              trailer.stop()
-              cycle += 1
-            }.buttonStyle(.glass)
-          }.padding()
-        } else if winner == 0, embedID == nil, trailer.player == nil {
-          ProgressView(t("Ieškoma treilerio…", "Finding trailer…")).tint(.white)
+        if (winner == 0 && (embedID == nil || embedManual != embedID)) || (airPlayActive && winner == 1) {
+          VStack(spacing: 16) {
+            Artwork(work: title, hero: true, posterKey: work.id, fit: true)
+              .frame(maxWidth: 210, maxHeight: 315)
+              .aspectRatio(2.0 / 3.0, contentMode: .fit)
+              .clipShape(.rect(cornerRadius: 16))
+              .shadow(color: .black.opacity(0.55), radius: 18, y: 10)
+            if airPlayActive && winner == 1 {
+              HStack(spacing: 8) {
+                Image(systemName: "airplay.video")
+                Text("AirPlay · " + (AVAudioSession.sharedInstance().currentRoute.outputs.first?.portName ?? "TV"))
+              }.font(.footnote.weight(.medium)).foregroundStyle(.white)
+                .padding(.horizontal, 14).padding(.vertical, 8)
+                .glassEffect(.regular.tint(.black.opacity(0.42)), in: .capsule)
+            } else if searching {
+              HStack(spacing: 8) {
+                ProgressView().controlSize(.small).tint(.white)
+                Text(t("Ieškoma treilerio…", "Finding trailer…"))
+              }.font(.footnote).foregroundStyle(.white)
+                .padding(.horizontal, 14).padding(.vertical, 8)
+                .glassEffect(.regular.tint(.black.opacity(0.42)), in: .capsule)
+            } else if phase >= 5, embedID == nil, trailer.player == nil {
+              VStack(spacing: 12) {
+                Text(t("Traileris nerastas", "Trailer not found"))
+                  .font(.subheadline.weight(.medium)).multilineTextAlignment(.center)
+                Button(t("Bandyti dar kartą", "Try again")) {
+                  ids = []
+                  rejected = []
+                  embedID = nil
+                  embedManual = nil
+                  winner = 0
+                  searched = false
+                  gathered = false
+                  nativeTried = []
+                  nativeForced = false
+                  previewFailed = true
+                  searching = false
+                  phase = 0
+                  trailer.stop()
+                  cycle += 1
+                }.buttonStyle(.glass)
+              }
+            } else if embedID == nil, trailer.player == nil {
+              ProgressView(t("Ieškoma treilerio…", "Finding trailer…")).tint(.white)
+            }
+          }.padding(24)
+            .allowsHitTesting(phase >= 5 && winner == 0 && embedID == nil && trailer.player == nil)
         }
       }
       if airPlayActive, winner == 1 {
-        HStack(spacing: 8) {
-          Image(systemName: "airplay.video")
-          Text("AirPlay · " + (AVAudioSession.sharedInstance().currentRoute.outputs.first?.portName ?? "TV"))
-        }.font(.footnote.weight(.medium)).foregroundStyle(.white)
-          .padding(.horizontal, 14).padding(.vertical, 8)
-          .glassEffect(.regular.tint(.black.opacity(0.32)), in: .capsule)
-          .padding(.bottom, 10)
+        lowerBar
+          .padding(.horizontal, 16)
+          .padding(.bottom, 12)
       }
     }
     .background(Color.black, ignoresSafeAreaEdges: .all).preferredColorScheme(.dark)
@@ -179,7 +204,7 @@ struct TrailerScreen: View {
         guard !Task.isCancelled else { return }
       }
       if let preview, !previewFailed, cycle == 0 {
-        trailer.load(preview, work: title)
+        trailer.load(preview, airPlay: airPlayActive, work: title)
         return
       }
       phase = 0
@@ -227,7 +252,7 @@ struct TrailerScreen: View {
       }
       nativeTried.formUnion(firstCandidates)
       if let stream = await firstRace, !Task.isCancelled {
-        if winner != 2 { trailer.load(stream, muted: embedID != nil && !airPlayActive, work: title) }
+        if winner != 2 { trailer.load(stream, muted: embedID != nil && !airPlayActive, airPlay: airPlayActive, work: title) }
         return
       }
       guard !Task.isCancelled, winner != 2 else { return }
@@ -235,7 +260,7 @@ struct TrailerScreen: View {
       if !moreCandidates.isEmpty {
         nativeTried.formUnion(moreCandidates)
         if let stream = await Self.raceResolve(moreCandidates), !Task.isCancelled {
-          if winner != 2 { trailer.load(stream, muted: embedID != nil && !airPlayActive, work: title) }
+          if winner != 2 { trailer.load(stream, muted: embedID != nil && !airPlayActive, airPlay: airPlayActive, work: title) }
           return
         }
         guard !Task.isCancelled, winner != 2 else { return }
@@ -260,7 +285,7 @@ struct TrailerScreen: View {
         if !candidates.isEmpty {
           nativeTried.formUnion(candidates)
           if let stream = await Self.raceResolve(candidates), !Task.isCancelled {
-            if winner != 2 { trailer.load(stream, muted: embedID != nil && !airPlayActive, work: title) }
+            if winner != 2 { trailer.load(stream, muted: embedID != nil && !airPlayActive, airPlay: airPlayActive, work: title) }
             return
           }
         }
@@ -295,6 +320,7 @@ struct TrailerScreen: View {
     trailer.unmute()
     if trailer.player != nil {
       if winner == 2 { winner = 0 }
+      trailer.ensureAirPlayRelay()
       return
     }
     if winner == 2 { winner = 0 }
@@ -304,7 +330,7 @@ struct TrailerScreen: View {
     guard !candidates.isEmpty else { nativeForced = false; return }
     Task {
       if let stream = await Self.raceResolve(candidates) {
-        trailer.load(stream, muted: false, work: title)
+        trailer.load(stream, muted: false, airPlay: true, work: title)
       } else {
         nativeForced = false
       }
@@ -386,8 +412,13 @@ struct TrailerScreen: View {
     return raced ?? nil
   }
   private func append(_ items: [String]) {
+    var added = false
     for value in items where TrailerIDs.valid(value) && !ids.contains(value) {
       ids.append(value)
+      added = true
+    }
+    if added && airPlayActive && winner == 0 && trailer.player == nil {
+      nativeForced = false
     }
   }
 }
@@ -405,66 +436,90 @@ final class TrailerPlayer {
   @ObservationIgnored private var relay: CaptionServer?
   @ObservationIgnored private var route: NSKeyValueObservation?
   @ObservationIgnored private var relayTask: Task<Void, Never>?
-  @ObservationIgnored private var lastKnown: Double = 0
+  @ObservationIgnored private var metadataTask: Task<Void, Never>?
   @ObservationIgnored private var work: Work?
-  @ObservationIgnored private var artwork: MPMediaItemArtwork?
+  @ObservationIgnored private var posterData: Data?
+  @ObservationIgnored private var posterArtwork: MPMediaItemArtwork?
+  @ObservationIgnored private var lastKnown: Double = 0
+  @ObservationIgnored private var routeSettle:Task<Void,Never>?
+  @ObservationIgnored private var localItem:AVPlayerItem?
+  @ObservationIgnored private var userPaused = false
+  @ObservationIgnored private var pendingSeek:UUID?
+  @ObservationIgnored private var rateChange:NSObjectProtocol?
+  @ObservationIgnored private var replacingUntil = Date.distantPast
+  @ObservationIgnored private var airPlayHint = false
 
-  func load(_ stream: Stream, muted: Bool = false, work: Work? = nil) {
+  func load(_ stream: Stream, muted: Bool = false, airPlay: Bool = false, work: Work? = nil) {
     stop()
-    self.work = work
-    publishNowPlaying()
-    loadArtwork()
     self.stream = stream
+    self.work = work
+    self.airPlayHint = airPlay
     let session = AVAudioSession.sharedInstance()
     try? session.setCategory(.playback, mode: .moviePlayback)
     try? session.setActive(true)
     let player = AVPlayer()
     player.audiovisualBackgroundPlaybackPolicy = .continuesIfPossible
-    if let audioURL = stream.audioURL {
-      Task { [weak self] in
-        let video = stream.asset()
-        let audio = Stream(url: audioURL, referer: stream.referer).asset()
-        let composition = AVMutableComposition()
-        if let videoTrack = try? await video.loadTracks(withMediaType: .video).first,
-          let audioTrack = try? await audio.loadTracks(withMediaType: .audio).first,
-          let duration = try? await video.load(.duration),
-          let v = composition.addMutableTrack(
-            withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid),
-          let a = composition.addMutableTrack(
-            withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid),
-          (try? v.insertTimeRange(
-            CMTimeRange(start: .zero, duration: duration), of: videoTrack, at: .zero)) != nil,
-          (try? a.insertTimeRange(
-            CMTimeRange(start: .zero, duration: duration), of: audioTrack, at: .zero)) != nil
-        {
-          v.preferredTransform = (try? await videoTrack.load(.preferredTransform)) ?? .identity
-          guard let self, self.player === player else { return }
-          if player.isExternalPlaybackActive {
-            // A composition cannot AirPlay video; let the relay path win.
-            self.routeChanged()
-            return
-          }
-          player.replaceCurrentItem(with: AVPlayerItem(asset: composition))
-          player.playImmediately(atRate: 1)
-          return
-        }
-        guard let self, self.player === player else { return }
-        player.replaceCurrentItem(with: AVPlayerItem(asset: stream.asset()))
-        player.playImmediately(atRate: 1)
-      }
-    } else {
-      player.replaceCurrentItem(with: AVPlayerItem(asset: stream.asset()))
-    }
     player.isMuted = muted
     player.allowsExternalPlayback = true
     player.usesExternalPlaybackWhileExternalScreenIsActive = true
     self.player = player
+    if let audioURL = stream.audioURL {
+      if airPlay || session.currentRoute.outputs.contains(where: { $0.portType == .airPlay }) {
+        // A composition cannot AirPlay video; relay the split adaptive stream immediately.
+        startRelay(for: player, stream: stream, resume: 0)
+      } else {
+        Task { [weak self] in
+          let video = stream.asset()
+          let audio = Stream(url: audioURL, referer: stream.referer).asset()
+          let composition = AVMutableComposition()
+          if let videoTrack = try? await video.loadTracks(withMediaType: .video).first,
+            let audioTrack = try? await audio.loadTracks(withMediaType: .audio).first,
+            let duration = try? await video.load(.duration),
+            let v = composition.addMutableTrack(
+              withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid),
+            let a = composition.addMutableTrack(
+              withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid),
+            (try? v.insertTimeRange(
+              CMTimeRange(start: .zero, duration: duration), of: videoTrack, at: .zero)) != nil,
+            (try? a.insertTimeRange(
+              CMTimeRange(start: .zero, duration: duration), of: audioTrack, at: .zero)) != nil
+          {
+            v.preferredTransform = (try? await videoTrack.load(.preferredTransform)) ?? .identity
+            guard let self, self.player === player else { return }
+            if player.isExternalPlaybackActive || self.airPlayHint {
+              self.startRelay(for: player, stream: stream, resume: 0)
+              return
+            }
+            let item = AVPlayerItem(asset: composition)
+            self.applyMetadata(to: item)
+            player.replaceCurrentItem(with: item)
+            player.playImmediately(atRate: 1)
+            return
+          }
+          guard let self, self.player === player else { return }
+          let item = AVPlayerItem(asset: stream.asset())
+          self.applyMetadata(to: item)
+          player.replaceCurrentItem(with: item)
+          player.playImmediately(atRate: 1)
+        }
+      }
+    } else {
+      let item = AVPlayerItem(asset: stream.asset())
+      applyMetadata(to: item)
+      player.replaceCurrentItem(with: item)
+    }
+    loadPosterMetadata()
     observer = player.addPeriodicTimeObserver(
       forInterval: CMTime(seconds: 0.25, preferredTimescale: 600), queue: .main
     ) { [weak self] time in
       Task { @MainActor in
         guard let self, self.player === player else { return }
-        if time.seconds.isFinite { self.position = time.seconds }
+        let actual = player.currentTime().seconds
+        if self.pendingSeek == nil, actual.isFinite, actual >= 0,
+           actual > 1 || self.lastKnown < 1 || Date() > self.replacingUntil {
+          self.position = actual
+          self.lastKnown = actual
+        }
         let length = player.currentItem?.duration.seconds ?? 0
         if length.isFinite, length > 0 { self.duration = length }
         self.publishNowPlaying()
@@ -475,6 +530,17 @@ final class TrailerPlayer {
       Task { @MainActor in
         guard let self, self.player === player else { return }
         self.playing = player.timeControlStatus == .playing
+        self.publishNowPlaying()
+      }
+    }
+    rateChange = NotificationCenter.default.addObserver(
+      forName:AVPlayer.rateDidChangeNotification, object:player, queue:.main
+    ) { [weak self,weak player] notification in
+      guard TransportIntent.explicitlyChanged(notification) else { return }
+      Task { @MainActor in
+        guard let self, let player, self.player === player, self.pendingSeek == nil,
+              player.currentItem?.status == .readyToPlay, Date() > self.replacingUntil else { return }
+        self.userPaused = player.timeControlStatus == .paused
       }
     }
     route = player.observe(\.isExternalPlaybackActive, options: [.initial, .new]) {
@@ -484,7 +550,80 @@ final class TrailerPlayer {
     player.playImmediately(atRate: 1)
   }
 
+  private func applyMetadata(to item: AVPlayerItem?) {
+    guard let item, let work else { return }
+    let title = work.primaryName(original: Preferences.shared.originalTitles)
+    let subtitle = t("Treileris", "Trailer")
+    func tag(_ id: AVMetadataIdentifier, _ value: String) -> AVMetadataItem {
+      let item = AVMutableMetadataItem()
+      item.identifier = id
+      item.value = value as NSString
+      item.extendedLanguageTag = "und"
+      return item
+    }
+    var list: [AVMetadataItem] = [
+      tag(.commonIdentifierTitle, title),
+      tag(.iTunesMetadataTrackSubTitle, subtitle),
+      tag(.commonIdentifierArtist, subtitle),
+    ]
+    if let posterData {
+      let art = AVMutableMetadataItem()
+      art.identifier = .commonIdentifierArtwork
+      art.dataType = "public.jpeg"
+      art.value = posterData as NSData
+      art.extendedLanguageTag = "und"
+      list.append(art)
+    }
+    item.externalMetadata = list
+  }
+
+  private func loadPosterMetadata() {
+    guard let work else { return }
+    metadataTask?.cancel()
+    metadataTask = Task { [weak self] in
+      if let preview = Images.shared.preview(work.id, large: true) ?? Images.shared.preview(work.id, large: false),
+         let data = preview.jpegData(compressionQuality: 0.9) {
+        guard let self, !Task.isCancelled else { return }
+        self.posterData = data
+        self.posterArtwork = MPMediaItemArtwork(boundsSize: preview.size) { _ in preview }
+        self.applyMetadata(to: self.player?.currentItem)
+        self.publishNowPlaying()
+      }
+      if let full = await Images.shared.poster(for: work, large: true),
+         let data = await Task.detached(operation: { full.jpegData(compressionQuality: 0.92) }).value {
+        guard let self, !Task.isCancelled else { return }
+        self.posterData = data
+        self.posterArtwork = MPMediaItemArtwork(boundsSize: full.size) { _ in full }
+        self.applyMetadata(to: self.player?.currentItem)
+        self.publishNowPlaying()
+      }
+    }
+  }
+
+  private func publishNowPlaying() {
+    guard let work, let player else { return }
+    var info: [String: Any] = [
+      MPMediaItemPropertyTitle: work.primaryName(original: Preferences.shared.originalTitles),
+      MPMediaItemPropertyArtist: t("Treileris", "Trailer"),
+      MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.video.rawValue,
+      MPNowPlayingInfoPropertyElapsedPlaybackTime: position,
+      MPNowPlayingInfoPropertyPlaybackRate: player.timeControlStatus == .playing ? player.rate : 0,
+    ]
+    if duration.isFinite, duration > 0 { info[MPMediaItemPropertyPlaybackDuration] = duration }
+    if let posterArtwork { info[MPMediaItemPropertyArtwork] = posterArtwork }
+    MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+  }
+
+  func ensureAirPlayRelay() {
+    airPlayHint = true
+    guard let player, let stream, stream.audioURL != nil else { return }
+    if relay == nil && relayTask == nil {
+      startRelay(for: player, stream: stream, resume: currentPosition())
+    }
+  }
+
   private func currentPosition() -> Double {
+    if pendingSeek != nil { return position }
     let now = player?.currentTime().seconds ?? 0
     if now.isFinite && now > 1 { lastKnown = now }
     return lastKnown
@@ -492,64 +631,75 @@ final class TrailerPlayer {
 
   private func install(_ item: AVPlayerItem, at seconds: Double) {
     guard let player else { return }
-    player.replaceCurrentItem(with: item)
-    publishNowPlaying()
-    if seconds >= 1 {
-      player.seek(
-        to: CMTime(seconds: seconds, preferredTimescale: 600),
-        toleranceBefore: CMTime(seconds: 1.5, preferredTimescale: 600),
-        toleranceAfter: CMTime(seconds: 1.5, preferredTimescale: 600)
-      ) { [weak player] _ in
-        Task { @MainActor in player?.playImmediately(atRate: 1) }
+    applyMetadata(to: item)
+    pendingSeek = nil
+    replacingUntil = Date().addingTimeInterval(1.5)
+    player.currentItem?.cancelPendingSeeks()
+    player.replaceCurrentItem(with:item)
+    if seconds.isFinite, seconds > 0 {
+      seek(to:seconds)
+    } else if !userPaused {
+      player.playImmediately(atRate:1)
+    }
+  }
+
+  private func startRelay(for player: AVPlayer, stream: Stream, resume: Double) {
+    guard relay == nil, relayTask == nil else { return }
+    let knownDuration = player.currentItem?.duration.seconds ?? duration
+    relayTask = Task { [weak self] in
+      defer { if self?.player === player { self?.relayTask = nil } }
+      do {
+        let server = try CaptionServer(
+          source: stream, cues: [],
+          duration: knownDuration.isFinite && knownDuration > 0 ? knownDuration : 0,
+          audio: stream.audioURL)
+        var installed = false
+        defer { if !installed { server.close() } }
+        let url = try await Deadline.run(4) { try await server.open() }
+        try await Playback.warmRelay(url)
+        try Task.checkCancellation()
+        guard let self, self.player === player else { return }
+        self.localItem = player.currentItem
+        self.relay = server
+        installed = true
+        let now = self.currentPosition()
+        self.install(
+          AVPlayerItem(asset: Stream(url: url, server: stream.server).asset()),
+          at: now > 1 ? now : resume)
+      } catch {
+        guard let self, !Task.isCancelled else { return }
+        if self.player === player {
+          self.install(AVPlayerItem(asset: stream.asset()), at: resume)
+        }
       }
-    } else {
-      player.playImmediately(atRate: 1)
     }
   }
 
   private func routeChanged() {
     guard let player, let stream else { return }
-    if player.isExternalPlaybackActive {
+    routeSettle?.cancel()
+    routeSettle = nil
+    let routeExternal = player.isExternalPlaybackActive ||
+      AVAudioSession.sharedInstance().currentRoute.outputs.contains(where: { $0.portType == .airPlay })
+    if routeExternal {
+      airPlayHint = true
       player.isMuted = false
       // Muxed/HLS trailers AirPlay natively. Relaying them through the
       // local proxy broke video on the TV (audio only), so only relay
       // split adaptive streams, whose composition cannot AirPlay at all.
       guard stream.audioURL != nil else { return }
-      guard relay == nil, relayTask == nil else { return }
-      let resume = currentPosition()
-      let duration = player.currentItem?.duration.seconds ?? 0
-      relayTask = Task { [weak self] in
-        do {
-          let server = try CaptionServer(
-            source: stream, cues: [],
-            duration: duration.isFinite && duration > 0 ? duration : 0,
-            audio: stream.audioURL)
-          let url = try await Deadline.run(3) { try await server.open() }
-          try await Playback.warmRelay(url)
-          try Task.checkCancellation()
-          guard let self, self.player === player, player.isExternalPlaybackActive else {
-            server.close()
-            return
-          }
-          self.relay = server
-          self.relayTask = nil
-          let now = self.currentPosition()
-          self.install(
-            AVPlayerItem(asset: Stream(url: url, server: stream.server).asset()),
-            at: now > 1 ? now : resume)
-        } catch {
-          guard let self else { return }
-          self.relayTask = nil
-          if self.player === player, player.isExternalPlaybackActive {
-            self.install(AVPlayerItem(asset: stream.asset()), at: resume)
-          }
-        }
-      }
+      startRelay(for: player, stream: stream, resume: currentPosition())
     } else if let relay {
-      let resume = currentPosition()
-      self.relay = nil
-      relay.close()
-      install(AVPlayerItem(asset: stream.asset()), at: resume)
+      airPlayHint = false
+      routeSettle = Task { [weak self,weak player] in
+        do { try await Task.sleep(for:.milliseconds(950)) } catch { return }
+        guard let self, let player, self.player === player, !player.isExternalPlaybackActive, self.relay === relay else { return }
+        let resume = self.currentPosition()
+        self.relay = nil
+        relay.close()
+        self.install(self.localItem ?? AVPlayerItem(asset:stream.asset()),at:resume)
+        self.localItem = nil
+      }
     }
   }
 
@@ -558,56 +708,46 @@ final class TrailerPlayer {
   func toggle() {
     guard let player else { return }
     if player.timeControlStatus == .paused {
+      userPaused = false
       player.playImmediately(atRate: 1)
     } else {
+      userPaused = true
       player.pause()
     }
   }
 
   func seek(to seconds: Double) {
-    guard let player, seconds.isFinite else { return }
-    position = max(0, seconds)
-    let resume = player.timeControlStatus != .paused
-    player.seek(
-      to: CMTime(seconds: max(0, seconds), preferredTimescale: 600),
-      toleranceBefore: CMTime(seconds: 1, preferredTimescale: 600),
-      toleranceAfter: CMTime(seconds: 1, preferredTimescale: 600)
-    ) { [weak player] _ in
+    guard let player, let item = player.currentItem, seconds.isFinite else { return }
+    let target = min(max(0,seconds),duration > 0 ? duration : max(0,seconds))
+    let operation = UUID()
+    pendingSeek = operation
+    position = target
+    lastKnown = target
+    item.cancelPendingSeeks()
+    player.seek(to:CMTime(seconds:target,preferredTimescale:600),
+                toleranceBefore:.zero,toleranceAfter:.zero) { [weak self,weak player,weak item] finished in
       Task { @MainActor in
-        if resume { player?.playImmediately(atRate: 1) }
+        guard let self, let player, let item, self.player === player,
+              self.pendingSeek == operation, player.currentItem === item else { return }
+        self.pendingSeek = nil
+        guard finished, !self.userPaused else { return }
+        player.playImmediately(atRate:1)
       }
     }
   }
 
-  // Tile image everywhere: lock screen, Control Center and AirPlay
-  // controls get the poster and title, never a grey square.
-  private func loadArtwork() {
-    guard let work else { return }
-    Task { [weak self] in
-      guard let image = await Images.shared.poster(for: work, large: true) else { return }
-      guard let self, self.work?.id == work.id else { return }
-      self.artwork = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
-      self.publishNowPlaying()
-    }
-  }
-
-  private func publishNowPlaying() {
-    guard let work else { return }
-    var info: [String: Any] = [
-      MPMediaItemPropertyTitle: work.showName,
-      MPMediaItemPropertyArtist: t("Treileris", "Trailer"),
-      MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.video.rawValue,
-      MPNowPlayingInfoPropertyElapsedPlaybackTime: position,
-      MPNowPlayingInfoPropertyPlaybackRate: playing ? Float(1) : Float(0),
-    ]
-    if duration > 0 { info[MPMediaItemPropertyPlaybackDuration] = duration }
-    if let artwork { info[MPMediaItemPropertyArtwork] = artwork }
-    player?.currentItem?.nowPlayingInfo = info
-    MPNowPlayingInfoCenter.default().nowPlayingInfo = info
-  }
-
   func stop() {
     let releaseAudio = player != nil
+    pendingSeek = nil
+    replacingUntil = .distantPast
+    metadataTask?.cancel()
+    metadataTask = nil
+    posterData = nil
+    posterArtwork = nil
+    work = nil
+    airPlayHint = false
+    if let rateChange { NotificationCenter.default.removeObserver(rateChange) }
+    rateChange = nil
     if let observer, let player { player.removeTimeObserver(observer) }
     observer = nil
     stateObserver?.invalidate()
@@ -615,6 +755,10 @@ final class TrailerPlayer {
     position = 0
     duration = 0
     playing = false
+    userPaused = false
+    routeSettle?.cancel()
+    routeSettle = nil
+    localItem = nil
     relayTask?.cancel()
     relayTask = nil
     route?.invalidate()
@@ -625,11 +769,11 @@ final class TrailerPlayer {
     player?.replaceCurrentItem(with: nil)
     player = nil
     stream = nil
-    work = nil
-    artwork = nil
-    MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
     lastKnown = 0
-    if releaseAudio { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
+    if releaseAudio {
+      MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+      try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
   }
 }
 
@@ -701,7 +845,7 @@ enum TrailerStream {
       "racyCheckOk": true,
     ]
     guard let payload = try? JSONSerialization.data(withJSONObject: body) else { return nil }
-    var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 3.5)
+    var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 5.5)
     request.httpMethod = "POST"
     request.httpBody = payload
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")

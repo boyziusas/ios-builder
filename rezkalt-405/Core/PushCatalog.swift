@@ -4,8 +4,9 @@ import Foundation
 enum PushCatalog {
   static let home = URL(string:"https://push2play.st")!
   static func origin(_ url:URL) -> Bool {
-    url.scheme == "https" && url.host == home.host && url.user == nil &&
-      url.password == nil && url.port == nil && url.fragment == nil
+    guard url.scheme == "https", let host = url.host?.lowercased(), url.user == nil,
+          url.password == nil, url.port == nil, url.fragment == nil else { return false }
+    return host == home.host || host == "www." + (home.host ?? "")
   }
   static func valid(_ url:URL) -> Bool {
     origin(url) && url.query == nil && url.path.take(#"^/watch/((?:movie|tv)-[a-z0-9-]{2,240})$"#) != nil

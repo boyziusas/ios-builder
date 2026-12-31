@@ -125,6 +125,7 @@ final class CaptionServer: @unchecked Sendable {
         }
         listener.start(queue: queue)
         for await port in signal.stream {
+            signal.continuation.finish()
             let name = source.hls || !files.isEmpty || audio != nil ? "main.m3u8" : fileName
             if let url = URL(string: "http://\(ip):\(port)/\(token)/\(name)") { return url }
         }
@@ -212,7 +213,8 @@ final class CaptionServer: @unchecked Sendable {
             return
         }
         if !source.url.isFileURL, path.hasPrefix("r/"), let upstream = RelayPlaylist.untoken(String(path.dropFirst(2))) {
-            if upstream.pathExtension.lowercased() == "m3u8" {
+            let lowerPath = upstream.path.lowercased()
+            if upstream.pathExtension.lowercased() == "m3u8" || lowerPath.contains("manifest") || lowerPath.contains("hls_playlist") {
                 playlist(client, upstream: upstream, master: false, headOnly: headOnly)
             } else {
                 proxy(client, upstream: upstream, range: range, headOnly: headOnly)
@@ -223,9 +225,16 @@ final class CaptionServer: @unchecked Sendable {
     }
 
     private func upstreamRequest(_ url: URL, range: String? = nil) -> URLRequest {
-        var request = Net.request(url, ref: source.referer, seconds: 30)
+        let host = url.host?.lowercased() ?? ""
+        let isGoogleVideo = host == "googlevideo.com" || host.hasSuffix(".googlevideo.com")
+        var request: URLRequest
+        if isGoogleVideo {
+            request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
+        } else {
+            request = Net.request(url, ref: source.referer, seconds: 30)
+        }
         request.setValue("*/*", forHTTPHeaderField: "Accept")
-        if let cookies = HTTPCookieStorage.shared.cookies(for: url), !cookies.isEmpty {
+        if !isGoogleVideo, let cookies = HTTPCookieStorage.shared.cookies(for: url), !cookies.isEmpty {
             let header = cookies.map { "\($0.name)=\($0.value)" }.joined(separator: "; ")
             request.setValue(header, forHTTPHeaderField: "Cookie")
         }
@@ -261,8 +270,11 @@ final class CaptionServer: @unchecked Sendable {
             if line.hasPrefix("#") {
                 return line.replacingOccurrences(of: "URI=\"", with: "URI=\"../r/")
                     .replacingOccurrences(of: "URI=\"../r/../r/", with: "URI=\"../r/")
+                    .replacingOccurrences(of: "URI=\"../r/r/", with: "URI=\"../r/")
             }
-            return line.isEmpty ? line : "../r/" + line
+            if line.isEmpty || line.hasPrefix("../r/") { return line }
+            if line.hasPrefix("r/") { return "../" + line }
+            return "../r/" + line
         }.joined(separator: "\n")
     }
 
@@ -573,7 +585,7 @@ private final class RelayFetcher: NSObject, URLSessionDataDelegate, @unchecked S
         if let contentRange {
             head += "Content-Range: \(contentRange)\r\n"
         }
-        for name in ["Content-Range", "Accept-Ranges", "Content-Encoding"] {
+        for name in ["Content-Range", "Accept-Ranges"] {
             if name == "Content-Range" && contentRange != nil { continue }
             if let value = http.value(forHTTPHeaderField: name) {
                 head += "\(name): \(value)\r\n"
@@ -583,10 +595,12 @@ private final class RelayFetcher: NSObject, URLSessionDataDelegate, @unchecked S
             head += "Accept-Ranges: bytes\r\n"
         }
         head += "Cache-Control: no-store\r\nConnection: close\r\n\r\n"
-        current.client.send(content: Data(head.utf8), completion: .contentProcessed { _ in })
-        completionHandler(current.headOnly ? .cancel : .allow)
-        if current.headOnly {
-            current.client.cancel()
+        let isHead = current.headOnly
+        current.client.send(content: Data(head.utf8), completion: .contentProcessed { _ in
+            if isHead { current.client.cancel() }
+        })
+        completionHandler(isHead ? .cancel : .allow)
+        if isHead {
             lock.lock()
             pipes[dataTask.taskIdentifier] = nil
             lock.unlock()

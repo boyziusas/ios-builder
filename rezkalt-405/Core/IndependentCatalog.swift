@@ -3,6 +3,15 @@ import Foundation
 enum IndependentCatalog {
   static let hosts = [Filmux.ziuri, Filmux.filmaiTO, Filmux.home] + Filmux.ccHosts
   static func page(path:String, term:String, index:Int, genre:Link?) async throws -> Shelf {
+    if index == 1, term.isEmpty, path == "/", genre == nil {
+      let providers:[ViewingServer] = [.ziuri,.filmaiTO,.filmux,.filmuxCC]
+      return try await Deadline.firstValid(providers) { server in
+        var rows = await CataloguePool.shared.page(server)
+        guard !rows.items.isEmpty else { throw Problem.missing }
+        rows.more = true
+        return rows
+      }
+    }
     try await Deadline.firstValid(hosts) { home -> Shelf in
       let address: URL
       if !term.isEmpty {

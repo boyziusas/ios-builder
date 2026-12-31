@@ -155,6 +155,28 @@ actor Catalog {
     }
   }
 
+  func clearCache() {
+    memory.cache.removeAllObjects()
+    recentlyIndexed.removeAll()
+    shows.removeAll()
+    categories.removeAll()
+    discovered.removeAll()
+    try? FileManager.default.removeItem(at: folder)
+  }
+
+  func snapshotHome36() -> Shelf? {
+    guard !fixture else { return nil }
+    let cached = read("home36|v1", Shelf.self)?.value
+    if let cached { index(cached) }
+    return cached
+  }
+
+  func persistHome36(_ shelf: Shelf) {
+    guard !fixture, !shelf.items.isEmpty else { return }
+    let compact = Shelf(items: Array(shelf.items.prefix(36)), genres: shelf.genres, more: shelf.more)
+    store(compact, "home36|v1")
+  }
+
   private func load<T: Codable & Sendable>(
     _ key: String, force: Bool, ttl: Double, makeURL: (URL) -> URL,
     complete: (T) -> Bool = { _ in true }, parse: (String, URL) -> T?
@@ -453,8 +475,16 @@ actor Catalog {
             }
           }
         }
+        // Every provider contributes its cached/front-page listings even
+        // when there is no text-search endpoint (ID-based players).
+        group.addTask {
+          let batch = await CataloguePool.all(kind:.all,genre:nil,force:false)
+          return .hits(batch.items)
+        }
         group.addTask { .titles(await TitleLookup.shared.names(cleaned.title,year:cleaned.year)) }
         group.addTask { .hits(await FilmIndex.search(cleaned.title)) }
+        group.addTask { .hits(await Cinemeta.searchTitles(cleaned.title, series: false)) }
+        group.addTask { .hits(await Cinemeta.searchTitles(cleaned.title, series: true)) }
         search(cleaned.title,group:&group)
         for await response in group {
           guard !Task.isCancelled else { group.cancelAll(); return }
@@ -463,6 +493,8 @@ actor Catalog {
             titles = result
             if let english = result.en, MediaName.key(english) != MediaName.key(cleaned.title) {
               group.addTask { .hits(await FilmIndex.search(english)) }
+              group.addTask { .hits(await Cinemeta.searchTitles(english, series: false)) }
+              group.addTask { .hits(await Cinemeta.searchTitles(english, series: true)) }
             }
             if let seed = SevenMovies.seed(result) {
               group.addTask { .hits(await SevenMovies.listed(seed)) }

@@ -133,7 +133,7 @@ assert remux.index('cache?.load(input)') < remux.index('progress?(0)') < remux.i
 assert 'cache?.save(movie,for:input)' in remux and 'movieIndex?.remove()' in code("App/Transfers.swift")
 print("PASS persisted container indexes, cache hit before progress, cleanup on deletion")
 
-# 4.0.8 fixes
+# 4.0.9 fixes
 assert 'systemImage: "person.crop.circle"' in profile and "person.circle.fill" not in profile
 assert "MiniGlassSheet" in sheet and "ultraThinMaterial" in sheet
 assert "struct DownloadPicker" in sheet and "HLS (.movpkg)" in sheet
@@ -146,4 +146,4 @@ assert "visibleTitleVariants" in code("Core/Presentation.swift")
 assert "canMerge" in code("Core/Series.swift") and "TitleSanitizer" in code("Core/StoryText.swift")
 assert "NativeTrailerView" in code("App/TrailerScreen.swift")
 assert "Ieškoti „YouTube“" not in code("App/TrailerScreen.swift")
-print("PASS 4.0.8 AirPlay, UI, catalog and download fixes")
+print("PASS 4.0.9 AirPlay, UI, catalog and download fixes")

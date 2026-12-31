@@ -57,7 +57,9 @@ final class WatchScan {
             guard let file = await Resolver.first(published,work:work,excluding:[]) else { throw Problem.stream }
             result = file
           } else {
-            result = try await fetch(episode,work,provider)
+            result = try await Deadline.run(12) {
+              try await fetch(episode,work,provider)
+            }
             guard result.serverLabel == provider.label else { throw Problem.stream }
           }
           try Task.checkCancellation()

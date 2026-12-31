@@ -4,12 +4,45 @@ import SwiftUI
 /// material behind the content instead of an opaque near-full-screen page.
 struct MiniGlassSheet: ViewModifier {
   var height: CGFloat
+  var work: Work? = nil
+  var posterKey: String? = nil
   @Environment(\.dynamicTypeSize) private var type
+  @Environment(\.colorScheme) private var scheme
   func body(content: Content) -> some View {
     content
       .presentationDetents(type.isAccessibilitySize ? [.medium, .large] : [.height(height)])
       .presentationDragIndicator(.visible)
-      .presentationBackground(.ultraThinMaterial)
+      .presentationBackground {
+        ZStack {
+          Rectangle().fill(.ultraThinMaterial)
+          if let work {
+            Artwork(work: work, hero: true, posterKey: posterKey)
+              .scaleEffect(1.12)
+              .blur(radius: 26)
+              .opacity(scheme == .dark ? 0.34 : 0.22)
+              .mask(
+                LinearGradient(
+                  stops: [
+                    .init(color: .white.opacity(0.95), location: 0.0),
+                    .init(color: .white.opacity(0.55), location: 0.55),
+                    .init(color: .white.opacity(0.18), location: 1.0),
+                  ],
+                  startPoint: .top, endPoint: .bottom
+                )
+              )
+              .allowsHitTesting(false)
+              .accessibilityHidden(true)
+            LinearGradient(
+              colors: [
+                Color(uiColor: .systemBackground).opacity(scheme == .dark ? 0.28 : 0.42),
+                Color(uiColor: .systemBackground).opacity(scheme == .dark ? 0.58 : 0.72),
+              ],
+              startPoint: .top, endPoint: .bottom
+            )
+            .allowsHitTesting(false)
+          }
+        }
+      }
       .presentationCornerRadius(30)
       .presentationCompactAdaptation(.sheet)
   }
@@ -17,6 +50,8 @@ struct MiniGlassSheet: ViewModifier {
 
 struct WatchServers: View {
   let current: ViewingServer
+  var work: Work? = nil
+  var posterKey: String? = nil
   let scan:WatchScan
   let choose: (ViewingServer) -> Void
   let direct: () -> Void
@@ -56,11 +91,11 @@ struct WatchServers: View {
             if server != ViewingServer.allCases.last! { Divider().padding(.leading,49) }
           }
         }.padding(.vertical,4)
-          .background(.regularMaterial,in:.rect(cornerRadius:20))
-          .padding(.horizontal,20).padding(.bottom,10)
+          .background { RoundedRectangle(cornerRadius:20,style:.continuous).fill(.regularMaterial).opacity(0.84) }
+          .padding(.horizontal,18).padding(.bottom,10)
       }.scrollIndicators(.visible)
         .scrollBounceBehavior(.basedOnSize)
-    }.modifier(MiniGlassSheet(height: 560))
+    }.modifier(MiniGlassSheet(height: 284, work: work, posterKey: posterKey))
       .presentationContentInteraction(.scrolls)
   }
 }
@@ -94,6 +129,8 @@ struct WatchQuality: View {
   let ready: Bool
   let issue: Problem?
   @Binding var voice: Int?
+  var work: Work? = nil
+  var posterKey: String? = nil
   let back: () -> Void
   let retry: () -> Void
   let tryAll: () -> Void
@@ -181,7 +218,7 @@ struct WatchQuality: View {
       }
       Spacer(minLength:0)
     }.padding(.horizontal,20)
-      .modifier(MiniGlassSheet(height: height))
+      .modifier(MiniGlassSheet(height: height, work: work, posterKey: posterKey))
       .presentationContentInteraction(.scrolls)
   }
 
@@ -237,6 +274,7 @@ struct DownloadPicker: View {
   let work: Work
   let episode: Episode?
   let prepared: Stream?
+  var posterKey: String? = nil
   let scan: WatchScan
   let confirm: (DownloadPlan, Stream?) -> Void
   @Environment(\.dismiss) private var dismiss
@@ -357,7 +395,7 @@ struct DownloadPicker: View {
         }.scrollBounceBehavior(.basedOnSize)
       }
     }
-    .modifier(MiniGlassSheet(height: 560))
+    .modifier(MiniGlassSheet(height: 284, work: work, posterKey: posterKey))
     .presentationContentInteraction(.scrolls)
   }
 

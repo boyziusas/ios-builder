@@ -2,6 +2,16 @@ import AVKit
 import MediaPlayer
 import SwiftUI
 
+// A system Pause is a transport decision. Waiting for data, switching the
+// output route and interruptions can all temporarily stop the clock too.
+enum TransportIntent {
+  static func explicitlyChanged(_ note:Notification) -> Bool {
+    let value = note.userInfo?[AVPlayer.rateDidChangeReasonKey]
+    if let reason = value as? AVPlayer.RateDidChangeReason { return reason == .setRateCalled }
+    return (value as? String) == AVPlayer.RateDidChangeReason.setRateCalled.rawValue
+  }
+}
+
 @MainActor
 @Observable
 final class Playback: Identifiable {

@@ -347,7 +347,7 @@ private struct DetailPage: View {
               showTrailer = true
             })
             .sheet(isPresented:$watchOpen,onDismiss:presentSelection) {
-              WatchServers(current:prefs.server,scan:scan,choose:{ next in
+              WatchServers(current:prefs.server,scan:scan,work:current,posterKey:posterKey,choose:{ next in
                 stagedServer = next
                 watchOpen = false
               },direct:{
@@ -365,7 +365,7 @@ private struct DetailPage: View {
             .sheet(isPresented:$downloadOpen) {
               DownloadPicker(
                 work: current, episode: episode, prepared: source,
-                scan: scan,
+                scan: scan, posterKey: posterKey,
                 confirm: { plan, stream in
                   downloadOpen = false
                   transfers.start(key, episode: episode, source: stream,
@@ -382,7 +382,7 @@ private struct DetailPage: View {
             alternative:otherServer?.label, facts:facts, server:source?.serverLabel ?? prefs.server.label,
             automatic:prefs.server == .auto, season:current.series ? (current.seasonNumber ?? 1) : nil, number:selected,
             ready:prepared?.0 == key.id && prepared?.3 == prefs.server && !probing, issue:probeProblem ?? (!busy && episode == nil ? (problem ?? .unavailable) : nil),
-            voice:$sheetVoice, back:{
+            voice:$sheetVoice, work:current, posterKey:posterKey, back:{
               backToServers = true
               qualityOpen = false
             }, retry:{

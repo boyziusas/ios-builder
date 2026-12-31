@@ -74,7 +74,7 @@ enum LookMovie {
   }
   static func search(_ name:String, at base:URL) async throws -> [Work] {
     guard let url = searchURL(name,at:base) else { throw Problem.missing }
-    let (body,final) = try await Net.text(url,seconds:14)
+    let (body,final) = try await Net.text(url,seconds:8)
     guard origin(final) == base else { throw Problem.page }
     if let item = directResult(name,at:final) { return [item] }
     guard final.path.hasPrefix("/search/") || final.path.contains("/search") else { throw Problem.page }

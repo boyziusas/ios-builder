@@ -164,6 +164,7 @@ final class Feed {
   private var term = ""
   private var genre: Link?
   @MainActor private static var searchCache = [String: Shelf]()
+  static func clearSearchCache() { searchCache.removeAll() }
 
   func visible(_ kind: Kind, genre filter: Link?, shelf: Bool? = nil) -> [Work] {
     if let shelf, path == "/", term.isEmpty, kind == .all && filter == nil && genre == nil {
@@ -245,13 +246,18 @@ final class Feed {
       page = 1
       return
     }
+    let isHomeRoot = path == "/" && term.isEmpty && genre == nil && catalog === Catalog.shared
+    if isHomeRoot && shelf.items.isEmpty, let fast = await catalog.snapshotHome36(),
+       marker == request && !Task.isCancelled {
+      await update(fast, index: 1, marker: marker, cached:true)
+    }
     async let snapshot = catalog.snapshot(path: path, term: term, genre:genre)
     async let tagList = catalog.knownTags()
     let cached = await snapshot
     guard marker == request && !Task.isCancelled else { if marker == request { loading = false }; return }
-    if let cached, changed || shelf.items.isEmpty {
+    if let cached, changed || shelf.items.isEmpty || (isHomeRoot && cached.items.count > shelf.items.count) {
       await update(cached, index: 1, marker: marker, cached:true)
-    } else if changed && cached == nil {
+    } else if changed && cached == nil && shelf.items.isEmpty {
       index = BrowseIndex(); hero = []; picks = []
     }
     let incoming = await tagList
@@ -295,6 +301,7 @@ final class Feed {
     if cached { return }
     if number == 1 && term.isEmpty && catalog === Catalog.shared {
       await catalog.persistShelf(ready.shelf,path:path,term:term,genre:genre)
+      if home { await catalog.persistHome36(ready.shelf) }
     }
     // A slow first batch must never starve later offscreen cards. Continue
     // missing groups in the background without any scroll or view callback.
@@ -315,6 +322,7 @@ final class Feed {
       }
       if number == 1, let self, self.page == 1, self.term.isEmpty, self.request == marker, !Task.isCancelled {
         await catalog.persistShelf(self.index.shelf,path:self.path,term:self.term,genre:self.genre)
+        if home { await catalog.persistHome36(self.index.shelf) }
       }
     }
     if number == 1 { warmup = job }
@@ -322,11 +330,39 @@ final class Feed {
 
   @discardableResult private func fetch(_ marker: UUID, index: Int, force: Bool) async -> Bool {
     defer { if marker == request { loading = false } }
+    let aggregate = catalog === Catalog.shared && index == 1 && term.isEmpty &&
+      (path == "/" || path.hasPrefix("/zanrai/") || path.hasPrefix("/serialai/") || path.hasPrefix("/filmas/"))
+    let kind:Kind = path.hasPrefix("/serialai/") ? .shows : path.hasPrefix("/filmas/") ? .films : .all
+    let filter = genre
+    let additions:Task<Shelf,Never>? = aggregate ? Task(priority:.utility) {
+      await CataloguePool.all(kind:kind,genre:filter,force:force)
+    } : nil
+    defer { additions?.cancel() }
     do {
-      let next = try await catalog.page(
-        path: path, term: term, index: index, genre: genre, force: force)
+      var next:Shelf
+      do {
+        next = try await catalog.page(path: path, term: term, index: index, genre: genre, force: force)
+      } catch {
+        guard let extra = await additions?.value, !extra.items.isEmpty else { throw error }
+        next = extra
+        next.more = true
+      }
       guard request == marker, !Task.isCancelled else { return false }
       await update(next, index: index, marker: marker)
+      // First usable result is already visible. Append late catalogues once, in
+      // source order, preserving the existing rows, pinned posters and scroll.
+      // Posterless rows stay out of the grid (BrowseIndex filter), as before.
+      if let extra = await additions?.value, !extra.items.isEmpty, extra.items != next.items {
+        guard request == marker, !Task.isCancelled else { return false }
+        var expanded = self.index.shelf
+        let known = Set(expanded.items.map(\.id))
+        expanded.items += extra.items.filter { known.insert($0.id).inserted }
+        expanded.genres += extra.genres
+        guard request == marker, !Task.isCancelled else { return false }
+        let ready = await BrowseIndex.including(expanded, prior: self.index, genre: genre, home: term.isEmpty && index == 1 && path == "/" && genre == nil)
+        guard request == marker, !Task.isCancelled else { return false }
+        self.index = ready
+      }
       guard request == marker, !Task.isCancelled else { return false }
       issue = nil
       if index == 1 && term.isEmpty && next.genres.isEmpty && path == "/" {
