@@ -271,6 +271,14 @@ struct BehaviorSettings: View {
                 Label(t("Pradinė kategorija", "Startup page"), systemImage: "square.grid.2x2")
             }
             Section {
+                CacheSettingsRow()
+            } header: {
+                Label(t("Podėlis", "Cache"), systemImage: "internaldrive")
+            } footer: {
+                Text(t("Valymas neliečia atsisiuntimų ir importuotų failų.",
+                       "Clearing does not touch downloads or imported files."))
+            }
+            Section {
                 ShareLink(item: Diagnostics.exportFile()) {
                     Label(t("Eksportuoti logus", "Export logs"), systemImage: "doc.text")
                 }
@@ -380,5 +388,60 @@ enum Diagnostics {
         text += (try? String(contentsOf: log, encoding: .utf8)) ?? "(logų dar nėra)\n"
         try? text.write(to: out, atomically: true, encoding: .utf8)
         return out
+    }
+}
+
+// Cache size + clearing. Only regenerable caches: poster images, catalog
+// JSON and compatibility scratch. Downloads and imported files live
+// elsewhere and are never touched here.
+enum CacheStore {
+    static var directories: [URL] {
+        ["Images124", "catalog120", "Compatible"].map {
+            URL.cachesDirectory.appendingPathComponent($0)
+        }
+    }
+    static func size() -> Int64 {
+        var total: Int64 = 0
+        for dir in directories {
+            guard let files = FileManager.default.enumerator(
+                at: dir, includingPropertiesForKeys: [.fileSizeKey]) else { continue }
+            for case let file as URL in files {
+                total += Int64((try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+            }
+        }
+        return total
+    }
+    static func clear() {
+        for dir in directories {
+            try? FileManager.default.removeItem(at: dir)
+        }
+        URLCache.shared.removeAllCachedResponses()
+        Images.shared.clearMemory()
+    }
+}
+
+struct CacheSettingsRow: View {
+    @State private var bytes: Int64 = 0
+    @State private var cleared = false
+    var body: some View {
+        HStack {
+            Text(t("Podėlio dydis", "Cache size"))
+            Spacer()
+            Text(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))
+                .foregroundStyle(.secondary)
+        }
+        Button(role: .destructive) {
+            CacheStore.clear()
+            bytes = CacheStore.size()
+            cleared = true
+        } label: {
+            Label(t("Išvalyti podėlį", "Clear cache"), systemImage: "trash")
+        }
+        if cleared {
+            Text(t("Podėlis išvalytas.", "Cache cleared."))
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+        Color.clear.frame(height: 0)
+            .task { bytes = CacheStore.size() }
     }
 }

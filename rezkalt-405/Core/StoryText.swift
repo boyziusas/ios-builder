@@ -4,6 +4,8 @@ enum TitleSanitizer {
     static func clean(_ raw: String) -> String {
         var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         let patterns = [
+            #"(?i)^(watch|žiūrėti|ziureti)\s+"#,
+            #"(?i)\s+(free|nemokamai)\s*$"#,
             #"(?i)\s*[|·-]\s*(žiūrėti|ziureti|watch|download|atsisiųsti).*$"#,
             #"(?i)\s+\(?online\)?\s*$"#,
             #"(?i)\s*\b(1080p|720p|2160p|4k|hd|fullhd|web[- ]?dl|webrip|bluray|bdrip|brrip|x26[45]|h\.?26[45])\b.*$"#,

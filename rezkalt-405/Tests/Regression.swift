@@ -373,7 +373,9 @@ struct Regression {
       && [filmA,filmB,remake].cards.count == 2, "semantic dedup without merging remakes")
     check(TitleSanitizer.clean("Banga (2020) 1080p WEB-DL online") == "Banga (2020)"
       && TitleSanitizer.plausible("Banga")
-      && !TitleSanitizer.plausible("online"), "polluted card titles cleaned")
+      && !TitleSanitizer.plausible("online")
+      && TitleSanitizer.clean("Watch Pokémon free") == "Pokémon"
+      && TitleSanitizer.clean("Watch The Amazing World of Gumball free") == "The Amazing World of Gumball", "polluted card titles cleaned")
     check(reference.subline == "JAV, 1989, Animacija" && Work(path:"/serialai/blade",title:"Blade Runner 2099",year:"2099").displayYear == nil,"country, premiere year and genre")
     check(Premiere.label("2024-07-03T00:00:00.000Z",year:nil,lt:true) == "2024 m. liepos 3 d." &&
           Premiere.label("2025-02-29",year:nil,lt:true) == "2025 m." &&

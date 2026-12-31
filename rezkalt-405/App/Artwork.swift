@@ -29,6 +29,11 @@ actor Images {
     session = URLSession(configuration: config)
   }
 
+  nonisolated func clearMemory() {
+    memory.cache.removeAllObjects()
+    memory.pins.removeAllObjects()
+  }
+
   nonisolated func cached(_ url: URL, hero: Bool) -> UIImage? {
     let id = (url.absoluteString + (hero ? "#2048" : "#780")) as NSString
     return memory.cache.object(forKey: id)

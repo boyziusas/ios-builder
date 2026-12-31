@@ -2,6 +2,7 @@ import SwiftUI
 import AVKit
 import WebKit
 import Observation
+import MediaPlayer
 
 struct TrailerScreen: View {
   let work: Work
@@ -178,7 +179,7 @@ struct TrailerScreen: View {
         guard !Task.isCancelled else { return }
       }
       if let preview, !previewFailed, cycle == 0 {
-        trailer.load(preview)
+        trailer.load(preview, work: title)
         return
       }
       phase = 0
@@ -226,7 +227,7 @@ struct TrailerScreen: View {
       }
       nativeTried.formUnion(firstCandidates)
       if let stream = await firstRace, !Task.isCancelled {
-        if winner != 2 { trailer.load(stream, muted: embedID != nil && !airPlayActive) }
+        if winner != 2 { trailer.load(stream, muted: embedID != nil && !airPlayActive, work: title) }
         return
       }
       guard !Task.isCancelled, winner != 2 else { return }
@@ -234,7 +235,7 @@ struct TrailerScreen: View {
       if !moreCandidates.isEmpty {
         nativeTried.formUnion(moreCandidates)
         if let stream = await Self.raceResolve(moreCandidates), !Task.isCancelled {
-          if winner != 2 { trailer.load(stream, muted: embedID != nil && !airPlayActive) }
+          if winner != 2 { trailer.load(stream, muted: embedID != nil && !airPlayActive, work: title) }
           return
         }
         guard !Task.isCancelled, winner != 2 else { return }
@@ -259,7 +260,7 @@ struct TrailerScreen: View {
         if !candidates.isEmpty {
           nativeTried.formUnion(candidates)
           if let stream = await Self.raceResolve(candidates), !Task.isCancelled {
-            if winner != 2 { trailer.load(stream, muted: embedID != nil && !airPlayActive) }
+            if winner != 2 { trailer.load(stream, muted: embedID != nil && !airPlayActive, work: title) }
             return
           }
         }
@@ -303,7 +304,7 @@ struct TrailerScreen: View {
     guard !candidates.isEmpty else { nativeForced = false; return }
     Task {
       if let stream = await Self.raceResolve(candidates) {
-        trailer.load(stream, muted: false)
+        trailer.load(stream, muted: false, work: title)
       } else {
         nativeForced = false
       }
@@ -405,9 +406,14 @@ final class TrailerPlayer {
   @ObservationIgnored private var route: NSKeyValueObservation?
   @ObservationIgnored private var relayTask: Task<Void, Never>?
   @ObservationIgnored private var lastKnown: Double = 0
+  @ObservationIgnored private var work: Work?
+  @ObservationIgnored private var artwork: MPMediaItemArtwork?
 
-  func load(_ stream: Stream, muted: Bool = false) {
+  func load(_ stream: Stream, muted: Bool = false, work: Work? = nil) {
     stop()
+    self.work = work
+    publishNowPlaying()
+    loadArtwork()
     self.stream = stream
     let session = AVAudioSession.sharedInstance()
     try? session.setCategory(.playback, mode: .moviePlayback)
@@ -461,6 +467,7 @@ final class TrailerPlayer {
         if time.seconds.isFinite { self.position = time.seconds }
         let length = player.currentItem?.duration.seconds ?? 0
         if length.isFinite, length > 0 { self.duration = length }
+        self.publishNowPlaying()
       }
     }
     stateObserver = player.observe(\.timeControlStatus, options: [.initial, .new]) {
@@ -486,6 +493,7 @@ final class TrailerPlayer {
   private func install(_ item: AVPlayerItem, at seconds: Double) {
     guard let player else { return }
     player.replaceCurrentItem(with: item)
+    publishNowPlaying()
     if seconds >= 1 {
       player.seek(
         to: CMTime(seconds: seconds, preferredTimescale: 600),
@@ -571,6 +579,33 @@ final class TrailerPlayer {
     }
   }
 
+  // Tile image everywhere: lock screen, Control Center and AirPlay
+  // controls get the poster and title, never a grey square.
+  private func loadArtwork() {
+    guard let work else { return }
+    Task { [weak self] in
+      guard let image = await Images.shared.poster(for: work, large: true) else { return }
+      guard let self, self.work?.id == work.id else { return }
+      self.artwork = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+      self.publishNowPlaying()
+    }
+  }
+
+  private func publishNowPlaying() {
+    guard let work else { return }
+    var info: [String: Any] = [
+      MPMediaItemPropertyTitle: work.showName,
+      MPMediaItemPropertyArtist: t("Treileris", "Trailer"),
+      MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.video.rawValue,
+      MPNowPlayingInfoPropertyElapsedPlaybackTime: position,
+      MPNowPlayingInfoPropertyPlaybackRate: playing ? Float(1) : Float(0),
+    ]
+    if duration > 0 { info[MPMediaItemPropertyPlaybackDuration] = duration }
+    if let artwork { info[MPMediaItemPropertyArtwork] = artwork }
+    player?.currentItem?.nowPlayingInfo = info
+    MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+  }
+
   func stop() {
     let releaseAudio = player != nil
     if let observer, let player { player.removeTimeObserver(observer) }
@@ -590,6 +625,9 @@ final class TrailerPlayer {
     player?.replaceCurrentItem(with: nil)
     player = nil
     stream = nil
+    work = nil
+    artwork = nil
+    MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
     lastKnown = 0
     if releaseAudio { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
   }

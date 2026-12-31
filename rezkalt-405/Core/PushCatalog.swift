@@ -33,7 +33,7 @@ enum PushCatalog {
             let label = row[1].attr("title") ?? text ?? row[2].take(#"<img\b[^>]*alt=['"]([^'"]+)"#),
             !label.isEmpty, label.count < 240, seen.insert(url.path).inserted else { continue }
       let tv = url.path.hasPrefix("/watch/tv-")
-      let title = label.plain.replacingOccurrences(of:#"(?i)\s*(?:-\s*Season\s+\d+|\((?:19|20)\d{2}\))\s*$"#,
+      let title = TitleSanitizer.clean(label.plain).replacingOccurrences(of:#"(?i)\s*(?:-\s*Season\s+\d+|\((?:19|20)\d{2}\))\s*$"#,
                                                   with:"",options:.regularExpression)
       let year = label.take(#"\(((?:19|20)\d{2})\)"#)
         ?? row[2].inside("year|bf-year")?.plain.take(#"^((?:19|20)\d{2})$"#)

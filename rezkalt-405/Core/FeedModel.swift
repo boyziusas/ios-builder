@@ -42,17 +42,19 @@ struct BrowseIndex: Sendable {
       let featured = output.cards.filter(\.featured)
       output.hero = Array((featured.isEmpty ? output.cards : featured).prefix(min(6, max(1, output.cards.count / 3))))
       let blocked = Set(output.hero.map(\.cardID))
-      output.picks = Array(output.cards.filter { !blocked.contains($0.cardID) }.sorted {
+      output.picks = Array(output.cards.filter { !blocked.contains($0.cardID) && $0.poster != nil }.sorted {
         ($0.ratingFraction ?? 0) > ($1.ratingFraction ?? 0)
       }.prefix(10))
     }
     if !output.hero.isEmpty {
       let promoted = Set(output.hero.map(\.id))
       for item in output.cards.dropFirst(oldCount) {
-        if !promoted.contains(item.id) { output.homeGrid.append(item) }
+        // No poster, no grey tile: posterless cards stay out of the grid
+        // until enrichment gives them artwork.
+        if !promoted.contains(item.id), item.poster != nil { output.homeGrid.append(item) }
       }
     } else {
-      output.homeGrid = output.cards
+      output.homeGrid = output.cards.filter { $0.poster != nil }
     }
     return output
   }
