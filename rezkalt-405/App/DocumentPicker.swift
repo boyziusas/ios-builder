@@ -446,6 +446,7 @@ extension Playback {
             return
           }
           try Task.checkCancellation()
+          guard let self, self.serial == token, !self.closed else { return }
           if movie.duration > 0 { self.duration = movie.duration }
           let server = try CaptionServer(source:Stream(url:file), cues:[], duration:movie.duration, virtual:movie)
           do {
