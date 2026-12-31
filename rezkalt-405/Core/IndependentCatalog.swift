@@ -12,7 +12,7 @@ enum IndependentCatalog {
         return rows
       }
     }
-    try await Deadline.firstValid(hosts) { home -> Shelf in
+    return try await Deadline.firstValid(hosts) { home -> Shelf in
       let address: URL
       if !term.isEmpty {
         guard index == 1, let search = Filmux.searchURL(term,at:home) else { throw Problem.missing }
