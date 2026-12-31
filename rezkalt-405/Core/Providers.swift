@@ -181,10 +181,12 @@ enum Hura {
 extension Work {
   var providerTitles:[String] {
     var seen = Set<String>()
-    let first = [englishName, originalName, showName, lithuanianName].compactMap { $0 }
-    let names = first.flatMap { $0.components(separatedBy:"/") } + Visi.titles(self)
+    let first = [englishName, originalName, showName, lithuanianName, russianName, title].compactMap { $0 }
+    let names = (first + (searchAliases ?? []) + Visi.titles(self)).flatMap { $0.components(separatedBy:"/") }
     return names.compactMap { input -> String? in
-      let title = SeasonTitle.parse(input.trimmingCharacters(in:.whitespacesAndNewlines)).title
+      let clean = input.trimmingCharacters(in:.whitespacesAndNewlines)
+        .replacingOccurrences(of:#"\s*[\[(](?:19|20)\d{2}[\])]\s*$"#,with:"",options:.regularExpression)
+      let title = SeasonTitle.parse(clean).title
       let key = MediaName.key(title)
       guard !key.isEmpty, title.count <= 160, seen.insert(key).inserted else { return nil }
       return title

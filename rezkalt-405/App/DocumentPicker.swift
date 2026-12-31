@@ -450,7 +450,9 @@ extension Playback {
           if movie.duration > 0 { self.duration = movie.duration }
           let server = try CaptionServer(source:Stream(url:file), cues:[], duration:movie.duration, virtual:movie)
           do {
-            let url = try await Deadline.run(4) { try await server.open(localOnly:!airPlay) }
+            // The route may have changed during indexing.
+            let toTV = self.external || airPlay
+            let url = try await Deadline.run(4) { try await server.open(localOnly:!toTV) }
             guard !Task.isCancelled, self.serial == token, !self.closed else { server.close(); return }
             self.containerServer?.close()
             self.containerServer = server
@@ -460,7 +462,11 @@ extension Playback {
             let stream = Stream(url:url)
             self.containerStream = stream
             self.armDeadline(seconds:18)
-            self.install(stream,position:self.lastKnown,autoplay:true)
+            if self.external, url.host == "127.0.0.1" {
+              self.prepareRelay()
+            } else {
+              self.install(stream,position:self.lastKnown,autoplay:self.wantsPlayback)
+            }
             return
           } catch { server.close(); throw error }
         }

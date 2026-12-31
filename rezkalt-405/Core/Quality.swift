@@ -70,7 +70,7 @@ enum Fidelity {
 }
 
 enum VTTPlaylist {
-    static func build(source: URL, master: String, cues: [Cue], duration: Double, language: String = "lt") throws -> [String: String] {
+    static func build(source: URL, master: String, cues: [Cue], duration: Double, language: String = "lt", style:Int = 0) throws -> [String: String] {
         guard source.scheme == "https", master.contains("#EXTM3U"), !cues.isEmpty,
             duration.isFinite, (0.01...86400).contains(duration)
         else { throw Problem.captions }
@@ -115,7 +115,7 @@ enum VTTPlaylist {
             let name = "part\(index).vtt"
             while position < cues.count && cues[position].end <= from { position += 1 }
             let slice = cues[position...].prefix { $0.start < to }.filter { $0.end > from }
-            files[name] = TimedText.webVTT(slice)
+            files[name] = TimedText.webVTT(slice,style:style)
             subs += ["#EXTINF:\(to - from),", name]
         }
         files["captions.m3u8"] = (subs + ["#EXT-X-ENDLIST", ""]).joined(separator: "\n")

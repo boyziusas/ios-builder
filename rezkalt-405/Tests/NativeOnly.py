@@ -133,7 +133,7 @@ assert remux.index('cache?.load(input)') < remux.index('progress?(0)') < remux.i
 assert 'cache?.save(movie,for:input)' in remux and 'movieIndex?.remove()' in code("App/Transfers.swift")
 print("PASS persisted container indexes, cache hit before progress, cleanup on deletion")
 
-# 4.0.10 fixes
+# 4.0.11 fixes
 assert 'systemImage: "person.crop.circle"' in profile and "person.circle.fill" not in profile
 assert "MiniGlassSheet" in sheet and "ultraThinMaterial" in sheet
 assert "struct DownloadPicker" in sheet and "HLS (.movpkg)" in sheet
@@ -156,4 +156,4 @@ assert "fingerprint" in code("Core/MovieIndex.swift")
 assert "st_ctimespec" in code("Core/MovieIndex.swift")  # legacy migration only
 assert "headerDuration" in code("Core/VirtualMovie.swift")
 assert "movie.duration" in code("App/DocumentPicker.swift")
-print("PASS 4.0.10 AirPlay, UI, catalog and download fixes")
+print("PASS 4.0.11 AirPlay, UI, catalog and download fixes")

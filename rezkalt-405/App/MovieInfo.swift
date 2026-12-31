@@ -43,7 +43,7 @@ struct CategoryLinks: View {
           work.series ? t("Serialai", "Series") : t("Filmai", "Movies"),
           route: CategoryRoute(kind: work.series ? .shows : .films))
         ForEach(work.genres) { genre in
-          chip(genre.name, route: CategoryRoute(kind: work.series ? .shows : .films, genre: genre))
+          chip(genre.localizedGenre, route: CategoryRoute(kind: work.series ? .shows : .films, genre: genre))
         }
       }.padding(.horizontal, centered ? 16 : 0)
     }.scrollIndicators(.hidden).frame(minHeight: 46)
@@ -286,7 +286,7 @@ struct ExtendedInfo: View {
         field("KinoPoisk",directory?.kino?.score ?? record.work.kinoScore)
         field(t("Amžiaus cenzas", "Age rating"), Publication.preferred([directory?.imdb?.age,record.work.age,moreFacts.age,metadata?.age,directory?.kino?.age]))
         field(t("Šalis", "Country"), record.work.country ?? metadata?.country)
-        field(t("Žanras","Genre"),record.work.genres.map(\.name).joined(separator:", "))
+        field(t("Žanras","Genre"),record.work.genres.map(\.localizedGenre).joined(separator:", "))
         field(t("Išleidimo data", "Release date"), Premiere.label(metadata?.release ?? complete?.work.release ?? record.work.release,year:record.work.displayYear,lt:prefs.language != "en"))
         people(t("Režisierius", "Director"), record.directors ?? [])
         let mergedCast = FilmIndex.merge(record.cast,complete?.cast ?? [])

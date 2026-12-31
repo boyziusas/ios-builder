@@ -44,6 +44,7 @@ actor Images {
     memory.pins.removeAllObjects()
     session.configuration.urlCache?.removeAllCachedResponses()
     try? FileManager.default.removeItem(at: Self.diskDirectory)
+    Task { _ = await BrowsePictures.shared.clear() }
   }
 
   nonisolated func cached(_ url: URL, hero: Bool) -> UIImage? {
@@ -69,6 +70,20 @@ actor Images {
     if let url = pinned(key) {
       // If the original is temporarily unavailable, keep the same cached print.
       return await image(url,hero:large) ?? preview(key,large:large)
+    }
+    // Matching cached artwork from a previous launch paints instantly and
+    // keeps the same print the tile showed before (ChatGPT 409).
+    if !large {
+      let restored = await BrowsePictures.shared.address(key)
+      for case let url? in [restored, work.poster.map(HTML.upgraded), PosterPolicy.fallback(work)] {
+        if let saved = await BrowsePictures.shared.load(key + "|" + url.absoluteString,banner:false),
+           let cg = saved.cgImage, !Task.isCancelled {
+          memory.pins.setObject(url as NSURL,forKey:key as NSString)
+          memory.cache.setObject(saved,forKey:(url.absoluteString+"#780") as NSString,
+                                 cost:cg.bytesPerRow * cg.height)
+          return saved
+        }
+      }
     }
     let first = work.poster.map(HTML.upgraded)
     var candidates = [first, work.poster, PosterPolicy.fallback(work).map(HTML.upgraded), PosterPolicy.fallback(work)].compactMap { $0 }
@@ -103,6 +118,13 @@ actor Images {
       return cachedInstalled
     }
     memory.pins.setObject(best.url as NSURL, forKey:key as NSString)
+    if !large {
+      let art = best.art, address = best.url
+      Task(priority:.utility) {
+        await BrowsePictures.shared.save(art,id:key+"|"+address.absoluteString,banner:false)
+        await BrowsePictures.shared.remember(address,for:key)
+      }
+    }
     return best.art
   }
 
@@ -334,7 +356,7 @@ struct Tile: View, Equatable {
   var body: some View {
     let _ = prefs.language
     let entry = work
-    let subtitle = entry.subline
+    let subtitle = entry.localizedSubline
     NavigationLink(value: TitleRoute(work: entry)) {
       VStack(alignment: .leading, spacing: 0) {
         poster

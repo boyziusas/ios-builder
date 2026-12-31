@@ -449,6 +449,7 @@ enum AppCache {
             Images.diskDirectory,
             base.appendingPathComponent("catalog120", isDirectory: true),
             URL.cachesDirectory.appendingPathComponent("Compatible", isDirectory: true),
+            URL.cachesDirectory.appendingPathComponent("BrowsePictures408", isDirectory: true),
         ]
     }
 

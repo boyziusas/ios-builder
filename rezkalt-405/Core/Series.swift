@@ -106,6 +106,8 @@ extension Work {
   }
 
   func merged(with other: Work) -> Work {
+    // A series card represents one season. Never combine episode links across seasons.
+    if series, let a = seasonNumber, let b = other.seasonNumber, a != b { return self }
     var item = self
     if item.listingURL == nil { item.listingURL = other.listingURL }
     var links = item.otherListings ?? []
@@ -132,6 +134,10 @@ extension Work {
     item.russianName = item.russianName ?? other.russianName
     if (item.summary ?? "").isEmpty { item.summary = other.summary }
     item.source = item.source ?? other.source
+    var names = item.searchAliases ?? []
+    var known = Set(item.providerTitles.map(MediaName.key))
+    for alias in other.providerTitles where known.insert(MediaName.key(alias)).inserted { names.append(alias) }
+    if !names.isEmpty { item.searchAliases = names }
     return item
   }
 

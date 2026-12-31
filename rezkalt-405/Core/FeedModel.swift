@@ -33,8 +33,10 @@ struct BrowseIndex: Sendable {
       output.shelf.items.append(work)
       guard output.known.insert(work.cardID).inserted else { continue }
       output.cards.append(work)
-      if work.series { output.series.append(work) } else { output.movies.append(work) }
     }
+    // Mirrors found after the first page must also reach the filtered views.
+    output.movies = output.cards.filter { !$0.series }
+    output.series = output.cards.filter(\.series)
     output.shelf.more = batch.more
     var ids = Set(output.shelf.genres.map(\.id))
     output.shelf.genres += batch.genres.filter { ids.insert($0.id).inserted }
@@ -56,6 +58,8 @@ struct BrowseIndex: Sendable {
     } else {
       output.homeGrid = output.cards.filter { $0.poster != nil }
     }
+    let merged = Dictionary(output.cards.map { ($0.id,$0) },uniquingKeysWith:{ first,_ in first })
+    output.homeGrid = output.homeGrid.map { merged[$0.id] ?? $0 }
     return output
   }
 

@@ -169,7 +169,7 @@ struct SearchResult: View {
           ForEach(Array(lines.dropFirst()),id:\.self) { name in
             Text(name).font(.caption).foregroundStyle(.secondary).lineLimit(2)
           }
-          Text(work.subline).font(.caption)
+          Text(work.localizedSubline).font(.caption)
         }
         Spacer()
         Image(systemName: "chevron.right").font(AppType.title)

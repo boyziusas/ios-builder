@@ -141,7 +141,7 @@ struct DetailHeader<Actions: View>: View {
           .font(AppType.heading).lineLimit(3).minimumScaleFactor(0.85)
           .fixedSize(horizontal:false,vertical:true)
         let date = Premiere.label(work.release,year:work.displayYear,lt:prefs.language != "en")
-        let detail = [work.genres.first?.name,date,work.country.map(TileFacts.short)].compactMap { $0 }
+        let detail = [work.genres.first?.localizedGenre,date,work.displayCountry].compactMap { $0 }
           .filter { !$0.isEmpty }.joined(separator:" • ")
         if !detail.isEmpty {
           Text(detail).font(AppType.detail)

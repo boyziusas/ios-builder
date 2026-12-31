@@ -11,7 +11,6 @@ final class ImportCovers {
   @ObservationIgnored private var jobs = [String:Task<URL?,Never>]()
 
   func url(for work:Work) -> URL? {
-    guard work.path.hasPrefix("local/") else { return nil }
     return saved[work.id]
   }
 
@@ -30,7 +29,6 @@ final class ImportCovers {
   }
 
   func remove(_ work:Work) {
-    guard work.path.hasPrefix("local/") else { return }
     jobs.removeValue(forKey:work.id)?.cancel()
     upgrades.removeValue(forKey:work.id)?.cancel()
     attempted.remove(work.id)
@@ -41,13 +39,13 @@ final class ImportCovers {
   }
 
   func saveFrame(_ data:Data,for work:Work) async {
-    guard work.path.hasPrefix("local/"), saved[work.id] == nil else { return }
+    guard saved[work.id] == nil else { return }
     let file = Self.location(work,poster:false)
     if await Self.write(data,to:file), !Task.isCancelled, saved[work.id] == nil { install(file,for:work) }
   }
 
   func restore(_ items:[Download]) async {
-    for entry in items where entry.imported && !Task.isCancelled {
+    for entry in items where !entry.running && entry.issue == nil && !Task.isCancelled {
       guard let url = entry.url, Transfers.shared.files.contains(where:{$0.id == entry.id}) else { continue }
       _ = await prepare(entry.key.work, file:url)
     }
@@ -83,7 +81,7 @@ final class ImportCovers {
   }
 
   func prepare(_ work:Work,file:URL) async -> URL? {
-    guard work.path.hasPrefix("local/"), file.isFileURL else { return nil }
+    guard file.isFileURL else { return nil }
     if let job = jobs[work.id] { return await job.value }
     if let available = saved[work.id] { return available }
     let full = Self.location(work,poster:true)
@@ -102,6 +100,13 @@ final class ImportCovers {
           if let bytes = try? Data(contentsOf:existing), !Self.highQuality(bytes) { self.upgrade(work,file:file) }
           return full
         }
+      }
+      if !work.path.hasPrefix("local/"), existing == nil, !Task.isCancelled,
+         let image = try? await Deadline.run(4, { await Images.shared.poster(for:work,large:true) }),
+         let bytes = await Task.detached(priority:.utility,operation:{ image.jpegData(compressionQuality:0.98) }).value,
+         !Task.isCancelled, await Self.write(bytes,to:full), !Task.isCancelled {
+        self.install(full,for:work)
+        return full
       }
       let asset = AVURLAsset(url:file)
       if let bytes = try? await Deadline.run(3, { await Self.embedded(asset) }),

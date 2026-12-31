@@ -218,9 +218,9 @@ struct Highlights: View {
                 Text(work.primaryName(original: prefs.originalTitles)).font(AppType.section).lineLimit(2)
                 if let year = work.displayYear { Text(year).font(AppType.detail) }
                 if let country = work.country, !country.isEmpty {
-                  Text(TileFacts.short(country)).font(AppType.detail)
+                  Text(work.displayCountry ?? TileFacts.short(country)).font(AppType.detail)
                 }
-                if !work.genreLine.isEmpty { Text(work.genreLine).font(AppType.detail).lineLimit(1) }
+                if !work.localizedGenres.isEmpty { Text(work.localizedGenres).font(AppType.detail).lineLimit(1) }
                 let rating = [work.score.map { "IMDb " + $0 }, work.age].compactMap { $0 }
                   .filter { !$0.isEmpty }.joined(separator: "   ·   ")
                 if !rating.isEmpty { Text(rating).font(AppType.detail) }

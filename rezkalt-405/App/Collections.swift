@@ -22,14 +22,14 @@ struct GenreMenu: View {
             genre = item
           } label: {
             if genre?.id == item.id {
-              Label(item.name, systemImage: "checkmark")
+              Label(item.localizedGenre, systemImage: "checkmark")
             } else {
-              Text(item.name)
+              Text(item.localizedGenre)
             }
           }
         }
       } label: {
-        Label(genre?.name ?? t("Visi žanrai", "All genres"), systemImage: "line.3.horizontal.decrease")
+        Label(genre?.localizedGenre ?? t("Visi žanrai", "All genres"), systemImage: "line.3.horizontal.decrease")
           .font(AppType.action).lineLimit(1).minimumScaleFactor(0.85)
       }.buttonStyle(.glass)
     }
@@ -55,7 +55,7 @@ struct CatalogGrid: View {
         Results(feed: feed, kind: kind, genre: genre).transaction { $0.animation = nil }
       }.padding(.horizontal, 16).padding(.top, 10)
     }
-    .navigationTitle(genre?.name ?? t("Katalogas", "Catalog"))
+    .navigationTitle(genre?.localizedGenre ?? t("Katalogas", "Catalog"))
     .navigationBarTitleDisplayMode(.inline)
     .toolbar {
       ToolbarItem(placement: .topBarTrailing) {
@@ -96,7 +96,7 @@ struct CollectionsScreen: View {
           NavigationLink(value: CategoryRoute(genre: genre)) {
             GenreCover(genre: genre, posters: feed.cards.filter { Kind.all.matches($0, genre: genre) }.compactMap(\.poster)).aspectRatio(0.78, contentMode: .fit)
               .overlay(alignment: .bottomLeading) {
-                Text(genre.name).font(AppType.title).lineLimit(2)
+                Text(genre.localizedGenre).font(AppType.title).lineLimit(2)
                   .multilineTextAlignment(.leading).foregroundStyle(.white)
                   .padding(8).frame(maxWidth: .infinity, alignment: .leading)
                   .background {

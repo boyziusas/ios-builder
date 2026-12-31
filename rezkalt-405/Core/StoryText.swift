@@ -48,6 +48,13 @@ enum StoryText {
             text = text.replacingOccurrences(of:#"(?i)^\s*(?:aprašymas|sinopsis|description|overview)\s*:\s*"#,with:"",options:.regularExpression)
             text = text.replacingOccurrences(of:#"(?i)\s*(?:\[\.{3}\]|(?:skaityti|rodyti)\s+daugiau|read more)\s*$"#,with:"",options:.regularExpression)
             if text.range(of:#"(?i)(žiūrėkite|žiūrėti|ziureti|ziurekite).{0,55}(nemokamai|online|be registracijos)|filmai online lietuviškai"#,options:.regularExpression) != nil { continue }
+            // A card and its article can contain the same synopsis twice.
+            if text.count >= 70 {
+                let pivot = text.index(text.startIndex,offsetBy:text.count / 2)
+                let left = String(text[..<pivot]).trimmingCharacters(in:.whitespacesAndNewlines)
+                let right = String(text[pivot...]).trimmingCharacters(in:.whitespacesAndNewlines)
+                if left == right { text = left }
+            }
             // Boilerplate / SEO / field lists are not synopses, however long.
             if text.range(of:#"(?i)\b(registracij|prisijunkite|atsisiųskite|download now|watch online|streaming online|full movie online)\b"#,options:.regularExpression) != nil { continue }
             let fieldLabels = ["režisierius:", "director:", "aktoriai:", "cast:", "žanras:", "genre:", "šalis:", "country:", "metai:", "year:"]

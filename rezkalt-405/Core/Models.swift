@@ -24,6 +24,7 @@ struct Work: Identifiable, Hashable, Codable, Sendable {
   var tmdbKey:String?
   var lithuanianName:String?
   var kinoScore:String?
+  var searchAliases:[String]?
   var id: String { path }
   var series: Bool { path.hasPrefix("/serialai/") }
   var shareURL: URL { listingURL.flatMap { CatalogRoute.live($0) ? $0 : nil } ?? LookMovie.searchURL(originalName ?? showName) ?? LookMovie.home }
@@ -40,7 +41,7 @@ struct Link: Identifiable, Codable, Hashable, Sendable {
   var genreKey: String {
     let slug = path.split(separator: "/").last.map { String($0) } ?? name
     let named = SeasonTitle.key(name)
-    let key = named.isEmpty ? SeasonTitle.key(slug.removingPercentEncoding ?? slug) : named
+    let key = GenreLabels.key(named.isEmpty ? (slug.removingPercentEncoding ?? slug) : name)
     return ["animacija": "animaciniai", "dokumentika": "dokumentiniai",
             "drama": "dramos", "biografija": "biografiniai", "komedija": "komedijos",
             "trileris": "trileriai", "nuotykiu": "nuotykiai", "sportiniai": "sportas",
@@ -172,7 +173,10 @@ struct PlayKey: Codable, Hashable, Sendable {
   let work: Work
   let episode: Int
   var id: String { "\(work.id)#\(episode)" }
-  var title: String { episode > 0 ? "\(work.title) · E\(episode)" : work.title }
+  var title: String {
+    let name = work.path.hasPrefix("local/") ? work.title : work.primaryName(original:false)
+    return episode > 0 ? name + String(format:" · S%02dE%02d", work.seasonNumber ?? 1,episode) : name
+  }
 }
 
 struct Resume: Identifiable, Codable, Sendable {

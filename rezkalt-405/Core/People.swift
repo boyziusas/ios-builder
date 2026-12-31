@@ -268,7 +268,7 @@ enum Cinemeta {
 
   private static let genreNames = [
     "dramos": "Drama", "komedijos": "Comedy", "veiksmo": "Action",
-    "trileriai": "Thriller", "siaubo": "Horror", "fantastiniai": "Sci-Fi",
+    "trileriai": "Thriller", "siaubo": "Horror", "fantastiniai": "Fantasy",
     "animaciniai": "Animation", "kriminaliniai": "Crime", "nuotykiai": "Adventure",
     "romantiniai": "Romance", "vesternai": "Western", "dokumentiniai": "Documentary",
     "seimyniniai": "Family", "seimai": "Family", "moksliniai": "Sci-Fi", "mistiniai": "Mystery", "kariniai": "War",
@@ -280,6 +280,7 @@ enum Cinemeta {
     let name = text.trimmingCharacters(in:.whitespacesAndNewlines)
     guard !name.isEmpty else { return nil }
     let normal = name == "Science Fiction" ? "Sci-Fi" : name
+    if let link = Link.catalogGenres.first(where:{ $0.genreKey == GenreLabels.key(name) }) { return link }
     if let link = Link.catalogGenres.first(where:{ genreNames[$0.genreKey]?.lowercased() == normal.lowercased() }) { return link }
     return Link(path:"/zanrai/"+SeasonTitle.key(normal),name:normal)
   }

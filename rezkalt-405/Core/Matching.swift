@@ -92,8 +92,10 @@ struct MovieNames: Sendable {
   var artworkID:String?
   var keys:Set<String> { Set(names.map(MediaName.key)) }
   func matches(_ item:Work) -> Bool {
-    (series == nil || series == item.series) && (year == nil || item.displayYear == nil || year == item.displayYear)
-      && !keys.isDisjoint(with:Visi.titles(item).map(MediaName.key))
+    (series == nil || series == item.series) && (item.series || year == nil || item.displayYear == nil || year == item.displayYear)
+      && (item.tmdbKey == nil || databaseID == nil || item.tmdbKey == databaseID)
+      && (item.imdbKey == nil || artworkID == nil || item.imdbKey == artworkID)
+      && !keys.isDisjoint(with:item.providerTitles.map(MediaName.key))
   }
 }
 
@@ -155,7 +157,7 @@ actor TitleLookup {
     }
     }
     guard candidates.count == 1, let best = candidates.first else { return plain }
-    let lookup = ["action":"wbgetentities","ids":best.0,"props":"labels|claims","languages":"en|lt|ru|mul"]
+    let lookup = ["action":"wbgetentities","ids":best.0,"props":"labels|claims|aliases"]
     guard let entries = await json(lookup)?["entities"] as? [String:[String:Any]],
       let labels = entries[best.0]?["labels"] as? [String:[String:String]] else { return plain }
     var result = plain
@@ -164,6 +166,17 @@ actor TitleLookup {
     result.ru = labels["ru"]?["value"]
     for name in [result.en,result.lt,result.ru].compactMap({$0}) where !result.keys.contains(MediaName.key(name)) {
       result.names.append(name)
+    }
+    // Keep distinct labels in every returned language for local matching.
+    // Prioritise the provider languages before rarer aliases in network retries.
+    var keys = result.keys
+    let aliases = entries[best.0]?["aliases"] as? [String:[[String:String]]] ?? [:]
+    for code in ["lt","en","ru","mul"] + labels.keys.sorted().filter({ !["lt","en","ru","mul"].contains($0) }) {
+      let words = [labels[code]?["value"]].compactMap { $0 } + (aliases[code] ?? []).compactMap { $0["value"] }
+      for name in words where (2...160).contains(name.count) {
+        let key = MediaName.key(name)
+        if !key.isEmpty && keys.insert(key).inserted { result.names.append(name) }
+      }
     }
     result.entity = best.0
     result.year = best.1 ?? year
@@ -196,12 +209,13 @@ actor TitleLookup {
 enum MatchList {
   static func combine(_ batches:[Work], titles:MovieNames, year:String?) -> Shelf {
     let keys = titles.keys
+    let partial = Set(([titles.names.first,titles.lt,titles.en,titles.ru].compactMap { $0 }).map(MediaName.key))
     var ranking = [(Work,Int)]()
     for var item in batches {
-      if let year, let actual = item.displayYear, year != actual { continue }
-      let names = Visi.titles(item).map(MediaName.key)
-      var rank = 0
-      for key in keys where !key.isEmpty {
+      if !item.series, let year, let actual = item.displayYear, year != actual { continue }
+      let names = item.providerTitles.map(MediaName.key)
+      var rank = keys.isDisjoint(with:names) ? 0 : 100
+      for key in partial where rank < 100 && !key.isEmpty {
         for name in names {
           if name == key { rank = max(rank,100) }
           else if name.hasPrefix(key) { rank = max(rank,70) }
@@ -212,6 +226,7 @@ enum MatchList {
       guard rank > 0 else { continue }
       if rank == 100 && titles.matches(item) {
         item.lithuanianName = item.lithuanianName ?? titles.lt
+        item.searchAliases = Array((item.searchAliases ?? []) + titles.names).reduce(into:[String]()) { if !$0.contains($1) { $0.append($1) } }
         if let series = titles.series, series == item.series, titles.year == item.displayYear {
           item.imdbKey = item.imdbKey ?? titles.artworkID
           item.tmdbKey = item.tmdbKey ?? titles.databaseID
@@ -303,7 +318,8 @@ enum LanguageLabel {
 
 extension Work {
   var routeKey: String {
-    [englishName, originalName, lithuanianName, tmdbKey, imdbKey, listingURL?.absoluteString]
-      .compactMap { $0 }.joined(separator:"|") + (otherListings ?? []).map(\.absoluteString).joined(separator:"|")
+    let names = [englishName,originalName,lithuanianName,russianName,tmdbKey,imdbKey,listingURL?.absoluteString].compactMap { $0 }
+    let links = (otherListings ?? []).map { $0.absoluteString }
+    return (names + (searchAliases ?? []) + links).joined(separator:"|")
   }
 }

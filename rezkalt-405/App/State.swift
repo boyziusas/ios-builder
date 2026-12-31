@@ -60,3 +60,19 @@ extension View {
     }
   }
 }
+
+extension Link {
+  @MainActor var localizedGenre: String { GenreLabels.label(name,english:Preferences.shared.language == "en") }
+}
+extension Work {
+  @MainActor var displayCountry: String? {
+    country.map { GenreLabels.country($0,english:Preferences.shared.language == "en") }
+  }
+  @MainActor var localizedGenres:String {
+    genres.prefix(3).map(\.localizedGenre).joined(separator:"  ·  ")
+  }
+  @MainActor var localizedSubline:String {
+    [displayCountry,displayYear,genres.first?.localizedGenre,score.flatMap { FilmIndex.rating($0) }.map { "IMDb " + $0 },
+     Publication.certificate(age)].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator:", ")
+  }
+}

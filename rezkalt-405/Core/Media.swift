@@ -212,8 +212,14 @@ enum TimedText {
         return String(format: "%02d:%02d:%02d.%03d", ms / 3_600_000, ms / 60000 % 60, ms / 1000 % 60, ms % 1000)
     }
 
-    static func webVTT(_ cues: [Cue]) -> String {
-        "WEBVTT\nX-TIMESTAMP-MAP=MPEGTS:0,LOCAL:00:00:00.000\n\n"
+    static func webVTT(_ cues: [Cue], style:Int? = nil) -> String {
+        let css = style.map { choice -> String in
+            let size = choice == 1 ? "font-size: 135%; " : ""
+            let background = choice >= 2 ? "transparent" : "rgba(0,0,0,0.75)"
+            let shadow = choice == 2 ? "0 0 3px black, 1px 1px 2px black, -1px -1px 2px black" : "0 1px 2px black"
+            return "STYLE\n::cue { " + size + "color: white; font-family: sans-serif; font-weight: bold; background-color: " + background + "; text-shadow: " + shadow + "; }\n\n"
+        } ?? ""
+        return "WEBVTT\nX-TIMESTAMP-MAP=MPEGTS:0,LOCAL:00:00:00.000\n\n" + css
             + cues.map {
                 let text = $0.text.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(
                     of: "<", with: "&lt;")
@@ -266,7 +272,7 @@ enum Filmux {
     static let filmaiTO = URL(string: "https://45.134.173.63")!
 
     static func queries(for work:Work) -> [String] {
-        let names = Visi.titles(work)
+        let names = work.providerTitles
         let numbered = work.series ? names.map { "\($0) \(work.seasonNumber ?? 1) sezonas" } : []
         let plain = work.title.contains(" / ") ? [] : [work.title]
         var seen = Set<String>()

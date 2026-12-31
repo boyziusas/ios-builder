@@ -36,7 +36,7 @@ struct ScreenIdentity: Sendable {
     return Work(path:path,title:series ? title+" 1 Sezonas" : title,poster:art,year:names.year,
                 originalName:title,englishName:names.en,russianName:names.ru,age:names.facts?.age,
                 runtime:series ? nil : names.facts?.minutes,source:server.label,listingURL:url,
-                imdbKey:names.artworkID,tmdbKey:number,lithuanianName:names.lt)
+                imdbKey:names.artworkID,tmdbKey:number,lithuanianName:names.lt,searchAliases:names.names)
   }
 }
 
@@ -55,7 +55,8 @@ enum Movy {
     guard valid(url), series == url.path.hasPrefix("/tv/"),
           series ? ((1...999).contains(season) && (1...9999).contains(episode)) : episode == 0 else { return nil }
     var route = "/"+(series ? "tv" : "movie")+"/"+url.lastPathComponent
-    if series { route += "/\(season)/\(episode)" }
+    // The series landing page is the provider first episode player.
+    if series && (season != 1 || episode != 1) { route += "/\(season)/\(episode)" }
     return URL(string:route + "?play=true",relativeTo:home)?.absoluteURL
   }
   struct Row: Codable, Sendable {
