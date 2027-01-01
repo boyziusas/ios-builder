@@ -310,7 +310,8 @@ struct Artwork: View {
       .task(id:request) {
         if loadedWork != identity { image = nil; loadedWork = identity }
         if !local && image != nil { return }
-        failed = false
+        // Keep the failed icon once shown; resetting here on every
+        // request change brought the spinner back forever.
         for pass in 0...1 {
           if Task.isCancelled { return }
           if pass > 0 {

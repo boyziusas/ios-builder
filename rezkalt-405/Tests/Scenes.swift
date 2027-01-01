@@ -88,7 +88,10 @@ enum SceneInput {
       PlayKey(work: movie, episode: 3), time: ["warm","early"].contains(route) ? 3 : 324, length: 2700)
     prefs.landscape = ["player", "trailer", "paused"].contains(route)
     if ["mkv","avi"].contains(route) {
-      Task { @MainActor in
+      // Detached: index() is synchronous and AVPlayer decode must not
+      // compete with Home feed/artwork work on the main actor, which
+      // starved this scene past the harness wait on slow CI.
+      Task.detached(priority:.userInitiated) {
         let dest = URL.documentsDirectory.appendingPathComponent(route+".txt")
         func note(_ text:String) { try? text.write(to:dest,atomically:true,encoding:.utf8) }
         guard let file = Bundle.main.url(forResource:"index",withExtension:route) else {note("FAIL no fixture");return}
@@ -96,7 +99,8 @@ enum SceneInput {
           let indexed = try MatroskaRemux.index(file)
           let server = try CaptionServer(source:Stream(url:file),cues:[],duration:0,virtual:indexed)
           defer { server.close() }
-          let original = try await Deadline.run(3) { try await server.open() }
+          note("stage indexed")
+          let original = try await Deadline.run(5) { try await server.open(localOnly:true) }
           var parts = URLComponents(url:original,resolvingAgainstBaseURL:false)!
           parts.host = "127.0.0.1"
           guard let url = parts.url else { note("FAIL loopback");return }
@@ -105,10 +109,11 @@ enum SceneInput {
           let (body,response) = try await URLSession.shared.data(for:req)
           guard let http = response as? HTTPURLResponse, http.statusCode == 206,
             http.mimeType == "video/mp4", body == indexed.read(offset:17,count:633) else { note("FAIL \(route) HTTP range");return }
+          note("stage range ok")
           let asset = AVURLAsset(url:url)
-          let duration = try await asset.load(.duration).seconds
-          let audio = try await asset.loadTracks(withMediaType:.audio)
-          let video = try await asset.loadTracks(withMediaType:.video)
+          let duration = try await Deadline.run(15) { try await asset.load(.duration).seconds }
+          let audio = try await Deadline.run(15) { try await asset.loadTracks(withMediaType:.audio) }
+          let video = try await Deadline.run(15) { try await asset.loadTracks(withMediaType:.video) }
           guard duration > 5.8, duration < 6.2, !audio.isEmpty, !video.isEmpty else {note("FAIL \(route) tracks \(duration)");return}
           let player = AVPlayer(playerItem:AVPlayerItem(asset:asset))
           player.isMuted = true
@@ -129,10 +134,11 @@ enum SceneInput {
               guard current.currentMediaSelection.selectedMediaOption(in:tracks) == option else { note("FAIL MKV audio switch");return }
             }
           }
-          let seek = await player.seek(to:CMTime(seconds:3,preferredTimescale:600),toleranceBefore:.zero,toleranceAfter:.zero)
+          note("stage playing")
+          let seek = await Deadline.value(15) { await player.seek(to:CMTime(seconds:3,preferredTimescale:600),toleranceBefore:.zero,toleranceAfter:.zero) } ?? false
           try await Task.sleep(for:.milliseconds(500))
           guard seek, player.currentTime().seconds > 3.05 else { note("FAIL \(route) seek");return }
-          let still = try await AVAssetImageGenerator(asset:asset).image(at:CMTime(seconds:2,preferredTimescale:600))
+          let still = try await Deadline.run(15) { try await AVAssetImageGenerator(asset:asset).image(at:CMTime(seconds:2,preferredTimescale:600)) }
           guard still.image.width == 192 else { note("FAIL \(route) frame");return }
           note("PASS \(route) 206 seek, \(audio.count) audio tracks, AVPlayer advanced and decoded frame" + (route == "mkv" ? ", switched EN/LT/EN" : ""))
         } catch { note("FAIL \(route) \(error.localizedDescription)") }

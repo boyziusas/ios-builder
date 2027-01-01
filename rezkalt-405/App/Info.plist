@@ -62,7 +62,7 @@
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>AirPlay imtuvui per telefoną perduodamas vaizdo srautas ir subtitrai.</string>
 	<key>RezkaLTRelease</key>
-	<string>133</string>
+	<string>134</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

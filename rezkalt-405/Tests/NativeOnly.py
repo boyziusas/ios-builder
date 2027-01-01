@@ -166,3 +166,8 @@ assert "exportPresets(compatibleWith:asset)" in picker
 sim = code("Tests/Simulator.sh")
 assert "seq 1 90" in sim and 'rm -f "$data/Documents/$name.txt"' in sim
 print("PASS 4.0.12 remote pause intent, warm probe, export presets, simulator result wait")
+# 4.0.13 simulator mkv/avi
+scenes=(Path(__file__).resolve().parents[1]/"Tests/Scenes.swift").read_text()
+assert "Task.detached(priority:.userInitiated)" in scenes and "server.open(localOnly:true)" in scenes
+assert 'note("stage indexed")' in scenes
+print("PASS 4.0.13 mkv/avi scene detached, staged, deadline-bounded")

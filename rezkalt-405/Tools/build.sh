@@ -22,7 +22,7 @@ app="$tmp/Payload/RezkaLT.app"
 if codesign -dv "$app" >/dev/null 2>&1; then
     codesign --remove-signature "$app"
 fi
-dest="$PWD/output/RezkaLT_4.0.12_133_iOS27_Unsigned.ipa"
+dest="$PWD/output/RezkaLT_4.0.13_134_iOS27_Unsigned.ipa"
 (cd "$tmp" && /usr/bin/zip -qry "$tmp/new.ipa" Payload)
 python3 Tools/verify.py "$tmp/new.ipa"
 mv "$tmp/new.ipa" "$dest"
