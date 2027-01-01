@@ -188,11 +188,16 @@ assert "DispatchQueue.global(qos:.utility).asyncAfter" in scenes
 assert "await MainActor.run" in scenes and "setCategory(.playback" in scenes
 print("PASS 4.0.16 mkv/avi main-actor player, GCD watchdog, stage diagnostics")
 
-# 4.0.17 mkv/avi autoplay stall: graceful FIN (isComplete) instead of
+# 4.0.18 mkv/avi autoplay stall: graceful FIN (isComplete) instead of
 # cancel-after-contentProcessed RST truncating range responses;
 # scene player mirrors real localIndex no-stall-wait playback.
 caption=(Path(__file__).resolve().parents[1]/"App/CaptionServer.swift").read_text()
 assert "isComplete: last" in caption and "func finish(_ client: NWConnection" in caption
 assert "automaticallyWaitsToMinimizeStalling = false" in scenes
 assert "playImmediately(atRate: 1)" in scenes and "deadline:.now()+180" in scenes
-print("PASS 4.0.17 graceful FIN relay, no-stall-wait autoplay")
+print("PASS 4.0.18 graceful FIN relay, no-stall-wait autoplay")
+# 4.0.18 round2: evidence — server request log + item diag in FAIL/watchdog
+assert "diagnosticLog" in caption and "logRequest" in caption
+assert "likely=" in scenes and "ranges=[" in scenes and "server=[" in scenes
+assert "stage autoplay wait \\(diag())" in scenes
+print("PASS 4.0.18 mkv/avi diag evidence, server request log, Accept-Ranges")

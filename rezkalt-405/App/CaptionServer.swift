@@ -31,6 +31,19 @@ final class CaptionServer: @unchecked Sendable {
     private typealias Segment = (body: Data, type: String)
     private var inFlight = [URL: Task<Segment?, Never>]()
     private var closed = false
+    private let logLock = NSLock()
+    private var requestLog: [String] = []
+    /// Diagnostic snapshot (method path range -> status bytes), newest last.
+    var diagnosticLog: String {
+        logLock.lock(); defer { logLock.unlock() }
+        return requestLog.suffix(40).joined(separator: " | ")
+    }
+    func logRequest(_ entry: String) {
+        logLock.lock()
+        requestLog.append(entry)
+        if requestLog.count > 200 { requestLog.removeFirst(requestLog.count - 200) }
+        logLock.unlock()
+    }
     private lazy var playlistSession: URLSession = {
         let config = URLSessionConfiguration.default
         config.allowsCellularAccess = true
@@ -165,6 +178,7 @@ final class CaptionServer: @unchecked Sendable {
             range = String(line.dropFirst(6)).trimmingCharacters(in: .whitespaces)
         }
         let path = String(parts[1].dropFirst(prefix.count))
+        logRequest("\(parts[0]) \(path) range=\(range ?? "-")")
         if let body = files[path] {
             let mime = path.hasSuffix(".vtt") ? "text/vtt; charset=utf-8" : "application/vnd.apple.mpegurl"
             respond(client, status: 200, type: mime, body: headOnly ? Data() : body, length: body.count)
@@ -402,7 +416,8 @@ final class CaptionServer: @unchecked Sendable {
             var end = size > 0 ? size - 1 : 0
             var status = 200
             if let range, range.hasPrefix("bytes=") {
-                let pieces = range.dropFirst(6).split(separator: "-", omittingEmptySubsequences: false)
+                let firstRange = range.dropFirst(6).split(separator: ",").first.map(String.init) ?? ""
+                let pieces = firstRange.split(separator: "-", omittingEmptySubsequences: false)
                 if pieces.count == 2 {
                     if let first = UInt64(pieces[0]) {
                         start = first
@@ -420,6 +435,7 @@ final class CaptionServer: @unchecked Sendable {
                 return
             }
             let length = size == 0 ? 0 : Int(end - start + 1)
+            self.logRequest("file -> \(status) \(start)-\(end)/\(size) len=\(length) head=\(headOnly)")
             var head = "HTTP/1.1 \(status) \(status == 206 ? "Partial Content" : "OK")\r\n"
             head += "Content-Type: \(Self.mime(self.virtual == nil ? url.pathExtension : "mp4"))\r\n"
             head += "Content-Length: \(length)\r\nAccept-Ranges: bytes\r\nCache-Control: no-store\r\nConnection: close\r\n"
@@ -499,7 +515,7 @@ final class CaptionServer: @unchecked Sendable {
     ) {
         let reason = status == 200 ? "OK" : status == 404 ? "Not Found" : "Bad Gateway"
         var head = "HTTP/1.1 \(status) \(reason)\r\nContent-Type: \(type)\r\n"
-        head += "Content-Length: \(length ?? body.count)\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
+        head += "Content-Length: \(length ?? body.count)\r\nAccept-Ranges: bytes\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
         var output = Data(head.utf8)
         output.append(body)
         finish(client, output)

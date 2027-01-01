@@ -136,28 +136,37 @@ enum SceneInput {
           // AVPlayer is not thread-safe: create/play/poll on the main
           // actor like the real player, not this detached task.
           note("stage player create")
+          // Bounded: if the main actor is starved by Home work, report
+          // instead of hanging until the watchdog.
           let player = await MainActor.run { () -> AVPlayer in
             let player = AVPlayer(playerItem:AVPlayerItem(asset:asset))
             try? AVAudioSession.sharedInstance().setCategory(.playback,mode:.moviePlayback)
             try? AVAudioSession.sharedInstance().setActive(true)
             player.isMuted = true
-            // Mirror the real imported-file player (Playback localIndex):
-            // do not wait to minimize stalling on a localhost relay.
             player.automaticallyWaitsToMinimizeStalling = false
             player.currentItem?.preferredForwardBufferDuration = 2
             player.playImmediately(atRate: 1)
             return player
           }
-          defer { Task { @MainActor in player.pause() } }
+          defer { player.pause() }
+          func diag() -> String {
+            let item = player.currentItem
+            let ranges = (item?.loadedTimeRanges ?? []).map { "\($0.timeRangeValue.start.seconds)+\($0.timeRangeValue.duration.seconds)" }.joined(separator:",")
+            return "status=\(item?.status.rawValue ?? -1) error=\(String(describing:item?.error)) rate=\(player.rate) time=\(player.currentTime().seconds) likely=\(item?.isPlaybackLikelyToKeepUp ?? false) bufferEmpty=\(item?.isPlaybackBufferEmpty ?? true) ranges=[\(ranges)] server=[\(server.diagnosticLog)]"
+          }
           note("stage autoplay wait")
           var advanced = false
-          for _ in 0..<50 {
+          // Poll directly, not via MainActor.run each tick: a starved
+          // main actor must not stall the check itself. Snapshot diag
+          // into the stage file every second so the watchdog FAIL
+          // carries item + server evidence.
+          for tick in 0..<100 {
             try await Task.sleep(for:.milliseconds(100))
-            if await MainActor.run(body:{ player.currentTime().seconds }) > 0.1 { advanced = true; break }
+            if player.currentTime().seconds > 0.1 { advanced = true; break }
+            if tick % 10 == 9 { note("stage autoplay wait \(diag())") }
           }
           guard advanced else {
-            let state = await MainActor.run { "rate=\(player.rate) status=\(player.currentItem?.status.rawValue ?? -1) error=\(String(describing:player.currentItem?.error))" }
-            note("FAIL \(route) autoplay \(state)");return
+            note("FAIL \(route) autoplay \(diag())");return
           }
           if route == "mkv" {
             note("stage selection")
@@ -174,7 +183,7 @@ enum SceneInput {
           note("stage seek")
           let seek = await Deadline.value(15) { await player.seek(to:CMTime(seconds:3,preferredTimescale:600),toleranceBefore:.zero,toleranceAfter:.zero) } ?? false
           try await Task.sleep(for:.milliseconds(500))
-          guard seek, await MainActor.run(body:{ player.currentTime().seconds }) > 3.05 else { note("FAIL \(route) seek");return }
+          guard seek, player.currentTime().seconds > 3.05 else { note("FAIL \(route) seek");return }
           note("stage frame")
           let still = try await Deadline.run(15) { try await AVAssetImageGenerator(asset:asset).image(at:CMTime(seconds:2,preferredTimescale:600)) }
           guard still.image.width == 192 else { note("FAIL \(route) frame");return }
