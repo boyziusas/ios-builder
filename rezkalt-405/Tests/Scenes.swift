@@ -102,6 +102,14 @@ enum SceneInput {
           if text.hasPrefix("stage ") { stage = text; try? text.write(to:stageDest,atomically:true,encoding:.utf8) }
           else { try? text.write(to:dest,atomically:true,encoding:.utf8) }
         }
+        // Watchdog on GCD, not the cooperative pool: if the scene task
+        // starves/blocks anywhere below, this still writes a FAIL with
+        // the last stage instead of expiring the 240s harness poll.
+        DispatchQueue.global(qos:.utility).asyncAfter(deadline:.now()+75) {
+          guard !FileManager.default.fileExists(atPath:dest.path) else { return }
+          let last = (try? String(contentsOf:stageDest,encoding:.utf8)) ?? "stage unknown"
+          try? "FAIL \(route) watchdog at \(last)".write(to:dest,atomically:true,encoding:.utf8)
+        }
         guard let file = Bundle.main.url(forResource:"index",withExtension:route) else {note("FAIL no fixture");return}
         do {
           let indexed = try MatroskaRemux.index(file)
@@ -125,30 +133,44 @@ enum SceneInput {
           let video = try await Deadline.run(15) { try await asset.loadTracks(withMediaType:.video) }
           guard duration > 5.8, duration < 6.2, !audio.isEmpty, !video.isEmpty else {note("FAIL \(route) tracks \(duration)");return}
           note("stage tracks ok")
-          let player = AVPlayer(playerItem:AVPlayerItem(asset:asset))
-          player.isMuted = true
-          player.play()
-          defer { player.pause() }
-          for _ in 0..<35 {
-            try await Task.sleep(for:.milliseconds(100))
-            if player.currentTime().seconds > 0.1 { break }
+          // AVPlayer is not thread-safe: create/play/poll on the main
+          // actor like the real player, not this detached task.
+          note("stage player create")
+          let player = await MainActor.run { () -> AVPlayer in
+            let player = AVPlayer(playerItem:AVPlayerItem(asset:asset))
+            try? AVAudioSession.sharedInstance().setCategory(.playback,mode:.moviePlayback)
+            try? AVAudioSession.sharedInstance().setActive(true)
+            player.isMuted = true
+            player.play()
+            return player
           }
-          guard player.currentTime().seconds > 0.1 else { note("FAIL \(route) autoplay");return }
+          defer { Task { @MainActor in player.pause() } }
+          note("stage autoplay wait")
+          var advanced = false
+          for _ in 0..<50 {
+            try await Task.sleep(for:.milliseconds(100))
+            if await MainActor.run(body:{ player.currentTime().seconds }) > 0.1 { advanced = true; break }
+          }
+          guard advanced else {
+            let state = await MainActor.run { "rate=\(player.rate) status=\(player.currentItem?.status.rawValue ?? -1) error=\(String(describing:player.currentItem?.error))" }
+            note("FAIL \(route) autoplay \(state)");return
+          }
           if route == "mkv" {
+            note("stage selection")
             guard audio.count == 2, let current = player.currentItem,
                   let tracks = try await Deadline.run(15) { try await asset.loadMediaSelectionGroup(for:.audible) },
                   tracks.options.count == 2 else { note("FAIL MKV alternate group, audio=\(audio.count)"); return }
             for option in tracks.options + [tracks.options[0]] {
-              current.select(option,in:tracks)
+              await MainActor.run { current.select(option,in:tracks) }
               try await Task.sleep(for:.milliseconds(240))
-              guard current.currentMediaSelection.selectedMediaOption(in:tracks) == option else { note("FAIL MKV audio switch");return }
+              guard await MainActor.run(body:{ current.currentMediaSelection.selectedMediaOption(in:tracks) == option }) else { note("FAIL MKV audio switch");return }
             }
           }
           note("stage playing")
           note("stage seek")
           let seek = await Deadline.value(15) { await player.seek(to:CMTime(seconds:3,preferredTimescale:600),toleranceBefore:.zero,toleranceAfter:.zero) } ?? false
           try await Task.sleep(for:.milliseconds(500))
-          guard seek, player.currentTime().seconds > 3.05 else { note("FAIL \(route) seek");return }
+          guard seek, await MainActor.run(body:{ player.currentTime().seconds }) > 3.05 else { note("FAIL \(route) seek");return }
           note("stage frame")
           let still = try await Deadline.run(15) { try await AVAssetImageGenerator(asset:asset).image(at:CMTime(seconds:2,preferredTimescale:600)) }
           guard still.image.width == 192 else { note("FAIL \(route) frame");return }

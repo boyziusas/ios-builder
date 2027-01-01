@@ -182,3 +182,8 @@ assert "seq 1 240" in sim and "FAIL timeout $name" in sim
 assert "NOTE missing $info.txt" in sim and "FAIL missing $name result" in sim
 assert 'cat "$data/Documents/$name-stage.txt" 2>/dev/null; echo' not in sim
 print("PASS 4.0.15 simulator harvest, timeout diagnosis, final report survives missing stage")
+# 4.0.16 mkv/avi hang after tracks: AVPlayer on main actor + GCD watchdog
+assert "stage autoplay wait" in scenes and "watchdog at" in scenes
+assert "DispatchQueue.global(qos:.utility).asyncAfter" in scenes
+assert "await MainActor.run" in scenes and "setCategory(.playback" in scenes
+print("PASS 4.0.16 mkv/avi main-actor player, GCD watchdog, stage diagnostics")
