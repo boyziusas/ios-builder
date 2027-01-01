@@ -369,7 +369,8 @@ enum CompatibleVideo {
     let audio = try await asset.loadTracks(withMediaType:.audio)
     let duration = try await asset.load(.duration).seconds
     guard !assetHasBadLength(duration), try await asset.load(.isExportable) else { throw Issue.codec }
-    for preset in [AVAssetExportPresetPassthrough, AVAssetExportPresetHighestQuality, AVAssetExportPreset1280x720] {
+    let compatible = AVAssetExportSession.exportPresets(compatibleWith:asset)
+    for preset in [AVAssetExportPresetPassthrough, AVAssetExportPresetHighestQuality, AVAssetExportPreset1280x720].filter({ compatible.contains($0) }) {
       try Task.checkCancellation()
       let tmp = folder.appendingPathComponent(UUID().uuidString + ".mp4")
       defer { try? fm.removeItem(at:tmp) }

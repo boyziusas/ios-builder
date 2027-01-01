@@ -66,8 +66,12 @@ final class PlaybackSession {
     guard let item = current, item.id == owner, !item.closed else { return }
     switch action {
     case .play:
+      item.wantsPlayback = true
       if item.player.timeControlStatus == .paused { item.toggle() }
     case .pause:
+      // Remote pause is user intent: without clearing wantsPlayback the
+      // seek completion / watchdog resumed playback right after pausing.
+      item.wantsPlayback = false
       item.player.pause()
       item.save()
     case .toggle: item.toggle()

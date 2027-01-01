@@ -284,7 +284,9 @@ private struct DetailPage: View {
     }
     .task(id: attempt) { await load() }
     .task(id: probeKey) {
-      guard local != nil || qualityOpen else { return }
+      // Warm the prepared player as soon as the episode is known so
+      // Watch starts instantly; the picker still opens on tap.
+      guard local != nil || qualityOpen || episode != nil else { return }
       await probe()
     }
     .task(id: info?.trailer) {
@@ -669,7 +671,7 @@ private struct DetailPage: View {
       prepared = (id, stream, Date(), requested)
       probing = false
       if theater.active == nil && !theater.preparing(key) { ReadyVideo.shared.prepare(stream, for: key) }
-      if prefs.quality != QualityPolicy.ask {
+      if qualityOpen, prefs.quality != QualityPolicy.ask {
         playAfterDismiss = true
         qualityOpen = false
         return

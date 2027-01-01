@@ -22,12 +22,20 @@ xcrun simctl bootstatus "$phone" -b
 xcrun simctl install "$phone" "$bundle"
 for name in programme import imported badfile external compatible mkv avi picker quality header covers warm player seven live; do
     if [[ "$name" == player || "$name" == trailer || "$name" == paused || "$name" == early || "$name" == cancel ]]; then test -f "$bundle/sample.mp4" || continue; fi
+    data="$(xcrun simctl get_app_container "$phone" lt.matas.RezkaLT data)"
+    rm -f "$data/Documents/$name.txt"
     launch="$(SIMCTL_CHILD_RZ_SCENE="$name" xcrun simctl launch --terminate-running-process "$phone" lt.matas.RezkaLT)"
     pid="$(echo "$launch" | awk 'END {print $NF}')"
     if [ "$name" = warm ]; then sleep 13; elif [[ "$name" == mkv || "$name" == avi ]]; then sleep 10; elif [ "$name" = player ]; then
         data="$(xcrun simctl get_app_container "$phone" lt.matas.RezkaLT data)"
         for _ in {1..18}; do [[ -s "$data/Documents/popover.txt" ]] && break; sleep 1; done
     elif [ "$name" = seven ]; then sleep 17; elif [ "$name" = live ]; then sleep 73; elif [ "$name" = programme ]; then sleep 10; elif [ "$name" = home ]; then sleep 5; elif [ "$name" = external ]; then sleep 12; elif [[ "$name" == compatible || "$name" == warm || "$name" == import || "$name" == badfile ]]; then sleep 8; else sleep 3; fi
+    # Result scenes finish asynchronously; fixed sleeps killed the app
+    # before compatible/mkv/avi/warm wrote their result on slow CI.
+    case "$name" in
+      programme|import|imported|badfile|external|compatible|mkv|avi|warm|seven)
+        for _ in $(seq 1 90); do [[ -s "$data/Documents/$name.txt" ]] && break; sleep 1; done ;;
+    esac
     kill -0 "$pid"
     xcrun simctl io "$phone" screenshot "$dest/$name.png"
     echo "PASS launch $name"

@@ -157,3 +157,12 @@ assert "st_ctimespec" in code("Core/MovieIndex.swift")  # legacy migration only
 assert "headerDuration" in code("Core/VirtualMovie.swift")
 assert "movie.duration" in code("App/DocumentPicker.swift")
 print("PASS 4.0.11 AirPlay, UI, catalog and download fixes")
+# 4.0.12 simulator fixes
+session = code("App/PlaybackSession.swift")
+assert "item.wantsPlayback = false" in session and "item.wantsPlayback = true" in session
+assert "qualityOpen || episode != nil" in details
+assert "if qualityOpen, prefs.quality != QualityPolicy.ask" in details
+assert "exportPresets(compatibleWith:asset)" in picker
+sim = code("Tests/Simulator.sh")
+assert "seq 1 90" in sim and 'rm -f "$data/Documents/$name.txt"' in sim
+print("PASS 4.0.12 remote pause intent, warm probe, export presets, simulator result wait")
