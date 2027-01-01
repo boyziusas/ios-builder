@@ -199,7 +199,7 @@ print("PASS 4.0.18 graceful FIN relay, no-stall-wait autoplay")
 # 4.0.18 round2: evidence — server request log + item diag in FAIL/watchdog
 assert "diagnosticLog" in caption and "logRequest" in caption
 assert "likely=" in scenes and "ranges=[" in scenes and "server=[" in scenes
-assert "diagBox.update(diag())" in scenes
+assert "diagBox.update(\"mainTicks=" in scenes  # diag only from main poll (4.0.26)
 print("PASS 4.0.18 mkv/avi diag evidence, server request log, Accept-Ranges")
 
 # 4.0.19 round3: diagnostics harvested into artifacts + printed;
@@ -275,10 +275,10 @@ assert "0x525A494458000004" in (Path(__file__).resolve().parents[1]/"Core/MovieI
 assert 'layoutTag = "v5"' in loader
 assert "AVPlayerLayer(player:player)" in scenes
 assert "mainTicks=" in scenes and "gcdDeadline" in scenes and "isPlayable" in scenes
-assert "4.0.25 (146) simulator scenes" in cm
+assert "4.0.26 (147) simulator scenes" in cm
 print("PASS 4.0.24 ctts/elst normalization, esds bitrate, scene layer+poll")
 
-# 4.0.25: mkv/avi scene mirrors app local-index player — audio session
+# 4.0.26: mkv/avi scene mirrors app local-index player — audio session
 # .playback active before play, automaticallyWaits=false, small forward
 # buffer, playImmediately, explicit default audible selection (run 14:
 # playable but stuck evaluating buffering rate, bufferEmpty); diag adds
@@ -294,4 +294,14 @@ assert "appliesMediaSelectionCriteriaAutomatically = false" in scenes
 assert "tracks=[v" in scenes and "selected=\\(selected)" in scenes
 assert "diagBox.current()" in scenes
 assert "automaticallyWaitsToMinimizeStalling = !localIndex" in playback
-print("PASS 4.0.25 scene no-stall-wait, explicit default audio, diag tracks/selection")
+print("PASS 4.0.26 scene no-stall-wait, explicit default audio, diag tracks/selection")
+
+# 4.0.26: main-thread starvation (run 15 mainTicks=1) — no off-main
+# diag()/player touches in mkv/avi scene, headless isolation of all
+# tabs/background hosts/tasks so only the player runs on main.
+assert "awaiting first main poll" in scenes and "diagBox.update(diag())" not in scenes
+assert "static var headless" in scenes
+scenes_py=(Path(__file__).resolve().parent/"Scenes.py").read_text()
+assert scenes_py.count("SceneInput.headless")>=6
+assert "MainActor.run { player.currentTime()" in scenes
+print("PASS 4.0.26 headless isolation, no off-main player diag")

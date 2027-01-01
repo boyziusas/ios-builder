@@ -34,6 +34,7 @@ private final class ScenePollState: @unchecked Sendable {
 
 enum SceneInput {
   static let route = ProcessInfo.processInfo.environment["RZ_SCENE"] ?? "home"
+  static var headless: Bool { ["mkv","avi"].contains(route) }
   static let names = [
     "Paskutinė banga", "Baltos naktys", "Už horizonto", "Tylos kaina", "Kelionė", "Kalnų vėjas",
     "Atviras langas",
@@ -211,7 +212,7 @@ enum SceneInput {
             player.playImmediately(atRate:1)
             return player
           }
-          defer { player.pause() }
+          defer { Task { @MainActor in player.pause() } }
           func diag() -> String {
             let item = player.currentItem
             let ranges = (item?.loadedTimeRanges ?? []).map { "\($0.timeRangeValue.start.seconds)+\($0.timeRangeValue.duration.seconds)" }.joined(separator:",")
@@ -229,7 +230,11 @@ enum SceneInput {
           // starvation, while a fresh snapshot with rate/time stuck
           // proves a player/loader stall.
           let diagBox = SceneDiagBox()
-          diagBox.update(diag())
+          // Never diag() here: this detached task touching AVPlayer
+          // off-main can block on the player's internal lock and then
+          // starve the main-queue poll (run 15: mainTicks=1, tcs=2,
+          // time=0). First snapshot comes from the poll on main.
+          diagBox.update("awaiting first main poll")
           let diagTimer = DispatchSource.makeTimerSource(
             queue: DispatchQueue(label:"rezka.scene.diag", qos:.utility))
           diagTimer.schedule(deadline:.now()+1, repeating:1)
@@ -294,9 +299,10 @@ enum SceneInput {
           }
           note("stage playing")
           note("stage seek")
-          let seek = await Deadline.value(15) { await player.seek(to:CMTime(seconds:3,preferredTimescale:600),toleranceBefore:.zero,toleranceAfter:.zero) } ?? false
+          let seek = await Deadline.value(15) { await MainActor.run { await player.seek(to:CMTime(seconds:3,preferredTimescale:600),toleranceBefore:.zero,toleranceAfter:.zero) } } ?? false
           try await Task.sleep(for:.milliseconds(500))
-          guard seek, player.currentTime().seconds > 3.05 else { note("FAIL \(route) seek");return }
+          let seekTime = await MainActor.run { player.currentTime().seconds }
+          guard seek, seekTime > 3.05 else { note("FAIL \(route) seek");return }
           note("stage frame")
           let still = try await Deadline.run(15) { try await AVAssetImageGenerator(asset:asset).image(at:CMTime(seconds:2,preferredTimescale:600)) }
           guard still.image.width == 192 else { note("FAIL \(route) frame");return }
@@ -423,7 +429,7 @@ enum SceneInput {
                   let player = AVPlayer(playerItem:AVPlayerItem(asset:result.asset()))
                   player.isMuted = true
                   player.play()
-                  defer { player.pause() }
+                  defer { Task { @MainActor in player.pause() } }
                   for _ in 0..<70 {
                     try await Task.sleep(for:.milliseconds(100))
                     if player.currentTime().seconds > 0.15 { return server.label + " movie advanced" }

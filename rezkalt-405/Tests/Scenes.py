@@ -21,6 +21,19 @@ shutil.copyfile(source/'Tests/Scenes.swift',target/'App/Scenes.swift')
 edit('Core/Providers.swift','static let hosts = [home,mirror]', 'static let hosts = [home]')
 edit('App/RezkaLT.swift','@State private var selected = SectionID.home','@State private var selected = SceneInput.tab')
 edit('App/RezkaLT.swift','Stack { Home() }','SampleHome()')
+# Headless mkv/avi: TabView can instantiate every tab; replace all
+# other tabs + background hosts/tasks with black so no catalog, files,
+# search, settings, covers or cinema work competes on main (run 15
+# mainTicks=1). Other scenes keep the real tabs.
+for _a,_b in [
+ ('Stack { Bookmarks() }','if SceneInput.headless { Color.black } else { Stack { Bookmarks() } }'),
+ ('Stack { FilesScreen(intake: intake, active: selected == .files) }','if SceneInput.headless { Color.black } else { Stack { FilesScreen(intake: intake, active: selected == .files) } }'),
+ ('Stack { SearchScreen(active:selected == .search) }','if SceneInput.headless { Color.black } else { Stack { SearchScreen(active:selected == .search) } }'),
+]:
+    edit('App/RezkaLT.swift',_a,_b)
+edit('App/RezkaLT.swift','.background { BrowseDisplay(active:phase == .active && theater.active == nil).allowsHitTesting(false) }','.background { if !SceneInput.headless { BrowseDisplay(active:phase == .active && theater.active == nil).allowsHitTesting(false) } }')
+edit('App/RezkaLT.swift','.background { CinemaHost(theater: theater, playback: theater.active).frame(width: 0,height: 0) }','.background { if !SceneInput.headless { CinemaHost(theater: theater, playback: theater.active).frame(width: 0,height: 0) } }')
+edit('App/RezkaLT.swift','.task { await ImportCovers.shared.restore(transfers.files) }','.task { if !SceneInput.headless { await ImportCovers.shared.restore(transfers.files) } }')
 edit('App/RezkaLT.swift','MainTabs()\n','MainTabs()\n                .onAppear { SceneInput.setup(library, theater, settings) }\n')
 edit('Core/Catalog.swift','static let shared = Catalog()', 'static let shared = Catalog(folder: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString), fetch: { try await SceneInput.fetch($0) })')
 edit('App/Details.swift','guard let url = info?.trailer else', 'guard let url = SceneInput.clip else')
@@ -34,7 +47,7 @@ for name in ["App/RezkaLT.swift", "App/Details.swift"]:
                             if 'SeriesNotifier.check(' not in line and 'TrailerCache.shared.prefetch(' not in line))
 edit('App/Details.swift','.task(id: attempt) { await load() }','.task(id: attempt) { if SceneInput.route == "early" && info == nil { request(.play) }; await load() }')
 
-edit('App/RezkaLT.swift','Stack(path: $settingsPath) { SettingsScreen() }', 'Stack(path: $settingsPath) { SampleProfile(intake: intake) }')
+edit('App/RezkaLT.swift','Stack(path: $settingsPath) { SettingsScreen() }', 'if SceneInput.headless { Color.black } else { Stack(path: $settingsPath) { SampleProfile(intake: intake) } }')
 edit("App/ReadyVideo.swift","  private var player: AVPlayer?", "  var previewForTesting: AVPlayer? { player }\n  private var player: AVPlayer?")
 edit("App/Details.swift",'import SwiftUI', 'import AVFoundation\nimport SwiftUI')
 edit("App/Details.swift",'    let loaded = await Deadline.value(4) { await Facts.read(stream) }', '''    if SceneInput.route == "warm" && theater.active == nil {
