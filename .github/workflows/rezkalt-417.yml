@@ -1,0 +1,59 @@
+name: Rezka LT 4.0.17 iPhoneOS
+run-name: Rezka LT 4.0.17 (138) · iPhoneOS 27 + Simulator
+on:
+  push:
+    branches: [rezkalt-417]
+    paths: [RezkaLT_4.0.17_138_Source.zip]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check sources and native routing
+        run: |
+          set -euo pipefail
+          unzip -q RezkaLT_4.0.17_138_Source.zip -d project
+          cd project
+          python3 Tests/NativeOnly.py
+          swiftc -frontend -parse App/*.swift Core/*.swift Tests/CoverSmoke.swift
+          swiftc -swift-version 5 Core/*.swift App/MatroskaRemux.swift App/Theater.swift Tests/MockPlayback.swift Tests/Regression.swift -o "$RUNNER_TEMP/suite"
+          RZ_TRACK_CHECK="$RUNNER_TEMP/tracks.mp4" "$RUNNER_TEMP/suite"
+          python3 Tests/AudioStreams.py "$RUNNER_TEMP/tracks.mp4"
+  ios:
+    runs-on: xcode-27
+    timeout-minutes: 40
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Test, build and verify unsigned Release
+        run: |
+          set -euo pipefail
+          shasum -a 256 RezkaLT_4.0.17_138_Source.zip
+          unzip -q RezkaLT_4.0.17_138_Source.zip -d project
+          cd project
+          swiftc -frontend -parse App/*.swift Core/*.swift Tests/CoverSmoke.swift
+          log="$RUNNER_TEMP/rezka.log"
+          bash Tools/build.sh > "$log" 2>&1 || {
+            grep -Ei 'error:|FAIL|Fatal|Assertion|ValueError|unexpected' "$log" | cut -c1-300 | head -40 || true
+            tail -10 "$log" | cut -c1-230
+            exit 1
+          }
+          grep -E '^PASS (Movy|guide|title|download|preloaded|provider|manual routing|MKV packets|nested seasons|unique matching)|IPA_OK|BUILD SUCCEEDED|Unsigned.ipa$' "$log"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: RezkaLT_4.0.17_138_iOS27_Unsigned
+          path: project/output/RezkaLT_4.0.17_138_iOS27_Unsigned.ipa
+          if-no-files-found: error
+      - name: Test Auto timeout, launch cache, player, captions, MP4 and MKV on simulator
+        working-directory: project
+        timeout-minutes: 25
+        run: bash Tests/CoverSmoke.sh
