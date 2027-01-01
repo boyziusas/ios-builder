@@ -415,7 +415,7 @@ final class CaptionServer: @unchecked Sendable {
             }
             if status == 206 && (start >= size || start > end) {
                 let error = "HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */\(size)\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-                client.send(content:Data(error.utf8),completion:.contentProcessed { _ in client.cancel() })
+                self.finish(client, Data(error.utf8))
                 try? handle.close()
                 return
             }
@@ -426,13 +426,14 @@ final class CaptionServer: @unchecked Sendable {
             if status == 206 { head += "Content-Range: bytes \(start)-\(end)/\(size)\r\n" }
             head += "\r\n"
             let done = headOnly || length == 0
-            client.send(content: Data(head.utf8), completion: .contentProcessed { error in
-                if done || error != nil { client.cancel() }
-            })
             if done {
+                self.finish(client, Data(head.utf8))
                 try? handle.close()
                 return
             }
+            client.send(content: Data(head.utf8), completion: .contentProcessed { error in
+                if error != nil { client.cancel() }
+            })
             if self.virtual == nil { try? handle.seek(toOffset: start) }
             let base = Int(start)
             var remaining = length
@@ -454,8 +455,9 @@ final class CaptionServer: @unchecked Sendable {
                     return
                 }
                 remaining -= chunk.count
-                client.send(content: chunk, completion: .contentProcessed { error in
-                    if error != nil { try? handle.close(); client.cancel(); return }
+                let last = remaining == 0
+                client.send(content: chunk, isComplete: last, completion: .contentProcessed { error in
+                    if error != nil || last { try? handle.close(); client.cancel(); return }
                     pump()
                 })
             }
@@ -483,6 +485,15 @@ final class CaptionServer: @unchecked Sendable {
         }
     }
 
+    // Graceful FIN after the final bytes. Cancelling an NWConnection
+    // right after .contentProcessed can RST the socket and truncate
+    // unacknowledged data; AVPlayer/the TV then stalls re-requesting
+    // ranges and never starts (imported MKV AirPlay glitch).
+    private func finish(_ client: NWConnection, _ content: Data? = nil) {
+        client.send(content: content, isComplete: true,
+                    completion: .contentProcessed { _ in client.cancel() })
+    }
+
     private func respond(
         _ client: NWConnection, status: Int, type: String, body: Data, length: Int? = nil
     ) {
@@ -491,7 +502,7 @@ final class CaptionServer: @unchecked Sendable {
         head += "Content-Length: \(length ?? body.count)\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
         var output = Data(head.utf8)
         output.append(body)
-        client.send(content: output, completion: .contentProcessed { _ in client.cancel() })
+        finish(client, output)
     }
 }
 
@@ -559,7 +570,7 @@ private final class RelayFetcher: NSObject, URLSessionDataDelegate, @unchecked S
                 let head = "HTTP/1.1 416 Range Not Satisfiable\r\n"
                     + "Content-Range: bytes */\(total)\r\nContent-Length: 0\r\n"
                     + "Connection: close\r\n\r\n"
-                current.client.send(content: Data(head.utf8),
+                current.client.send(content: Data(head.utf8), isComplete: true,
                                     completion: .contentProcessed { _ in current.client.cancel() })
                 completionHandler(.cancel)
                 lock.lock(); pipes[dataTask.taskIdentifier] = nil; lock.unlock()
@@ -598,7 +609,7 @@ private final class RelayFetcher: NSObject, URLSessionDataDelegate, @unchecked S
         }
         head += "Cache-Control: no-store\r\nConnection: close\r\n\r\n"
         let isHead = current.headOnly
-        current.client.send(content: Data(head.utf8), completion: .contentProcessed { _ in
+        current.client.send(content: Data(head.utf8), isComplete: isHead, completion: .contentProcessed { _ in
             if isHead { current.client.cancel() }
         })
         completionHandler(isHead ? .cancel : .allow)
@@ -665,7 +676,7 @@ private final class RelayFetcher: NSObject, URLSessionDataDelegate, @unchecked S
         if !pipe.sentHead {
             let head =
                 "HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-            pipe.client.send(content: Data(head.utf8), completion: .contentProcessed { _ in
+            pipe.client.send(content: Data(head.utf8), isComplete: true, completion: .contentProcessed { _ in
                 pipe.client.cancel()
             })
         } else {

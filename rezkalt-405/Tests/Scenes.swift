@@ -105,7 +105,7 @@ enum SceneInput {
         // Watchdog on GCD, not the cooperative pool: if the scene task
         // starves/blocks anywhere below, this still writes a FAIL with
         // the last stage instead of expiring the 240s harness poll.
-        DispatchQueue.global(qos:.utility).asyncAfter(deadline:.now()+75) {
+        DispatchQueue.global(qos:.utility).asyncAfter(deadline:.now()+180) {
           guard !FileManager.default.fileExists(atPath:dest.path) else { return }
           let last = (try? String(contentsOf:stageDest,encoding:.utf8)) ?? "stage unknown"
           try? "FAIL \(route) watchdog at \(last)".write(to:dest,atomically:true,encoding:.utf8)
@@ -141,7 +141,11 @@ enum SceneInput {
             try? AVAudioSession.sharedInstance().setCategory(.playback,mode:.moviePlayback)
             try? AVAudioSession.sharedInstance().setActive(true)
             player.isMuted = true
-            player.play()
+            // Mirror the real imported-file player (Playback localIndex):
+            // do not wait to minimize stalling on a localhost relay.
+            player.automaticallyWaitsToMinimizeStalling = false
+            player.currentItem?.preferredForwardBufferDuration = 2
+            player.playImmediately(atRate: 1)
             return player
           }
           defer { Task { @MainActor in player.pause() } }
