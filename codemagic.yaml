@@ -1,10 +1,10 @@
-# RezkaLT 4.0.24 (145) unsigned IPA builds on Codemagic.
+# RezkaLT 4.0.25 (146) unsigned IPA builds on Codemagic.
 # Source layout matches the GitHub workflow: unzip the 4.0.4 source archive,
 # overlay the rezkalt-405/ tree, then build. Manual trigger only, so pushes
 # do not burn free build minutes.
 workflows:
   rezkalt-ios27:
-    name: RezkaLT 4.0.24 (145) iOS27 unsigned
+    name: RezkaLT 4.0.25 (146) iOS27 unsigned
     instance_type: mac_mini_m2
     max_build_duration: 40
     environment:
@@ -24,10 +24,10 @@ workflows:
           mkdir -p "$RUNNER_TEMP"
           bash Tools/build.sh
     artifacts:
-      - project/output/RezkaLT_4.0.24_145_iOS27_Unsigned.ipa
+      - project/output/RezkaLT_4.0.25_146_iOS27_Unsigned.ipa
 
   rezkalt-sdk26:
-    name: RezkaLT 4.0.24 (145) SDK26 unsigned
+    name: RezkaLT 4.0.25 (146) SDK26 unsigned
     instance_type: mac_mini_m2
     max_build_duration: 40
     environment:
@@ -58,20 +58,20 @@ workflows:
           if codesign -dv "$app" >/dev/null 2>&1; then codesign --remove-signature "$app"; fi
           test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = lt.matas.RezkaLT
           test "$(plutil -extract MinimumOSVersion raw "$app/Info.plist")" = 26.0
-          test "$(plutil -extract CFBundleVersion raw "$app/Info.plist")" = 145
+          test "$(plutil -extract CFBundleVersion raw "$app/Info.plist")" = 146
           test "$(plutil -extract DTSDKName raw "$app/Info.plist")" = "iphoneos$(xcrun --sdk iphoneos --show-sdk-version)"
           lipo "$app/RezkaLT" -verify_arch arm64
           if codesign -dv "$app" >/dev/null 2>&1; then exit 1; fi
-          dest="$PWD/RezkaLT_4.0.24_145_SDK26_Unsigned.ipa"
+          dest="$PWD/RezkaLT_4.0.25_146_SDK26_Unsigned.ipa"
           (cd "$tmp" && /usr/bin/zip -qry "$dest" Payload)
           python3 Tools/verify.py "$dest" --sdk26
           unzip -tq "$dest"
           shasum -a 256 "$dest"
     artifacts:
-      - compat/RezkaLT_4.0.24_145_SDK26_Unsigned.ipa
+      - compat/RezkaLT_4.0.25_146_SDK26_Unsigned.ipa
 
   rezkalt-simulator:
-    name: RezkaLT 4.0.24 (145) simulator scenes
+    name: RezkaLT 4.0.25 (146) simulator scenes
     instance_type: mac_mini_m2
     max_build_duration: 40
     environment:

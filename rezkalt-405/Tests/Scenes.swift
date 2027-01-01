@@ -12,6 +12,7 @@ private final class SceneDiagBox: @unchecked Sendable {
   private var snapshot = "none"
   private var ticks = 0
   func update(_ text: String) { lock.lock(); snapshot = text; lock.unlock() }
+  func current() -> String { lock.lock(); defer { lock.unlock() }; return snapshot }
   func heartbeat() -> String {
     lock.lock(); ticks += 1; let tick = ticks; let snap = snapshot; lock.unlock()
     return "gcd=\(tick) snapshot=[\(snap)]"
@@ -169,35 +170,53 @@ enum SceneInput {
           let video = try await Deadline.run(15) { try await asset.loadTracks(withMediaType:.video) }
           guard duration > 5.8, duration < 6.2, !audio.isEmpty, !video.isEmpty else {note("FAIL \(route) tracks \(duration)");return}
           note("stage tracks ok")
+          // Load the audible group before play so the default audio
+          // option can be selected explicitly: run 14 was playable
+          // but stuck in AVPlayerWaitingWhileEvaluatingBufferingRate
+          // with bufferEmpty, i.e. buffering evaluation never
+          // completed — an unselected alternate audio group is one
+          // candidate, so do not leave selection to criteria.
+          let audible = try? await Deadline.run(15) { try await asset.loadMediaSelectionGroup(for:.audible) }
           // AVPlayer is not thread-safe: create/play/poll on the main
           // actor like the real player, not this detached task.
           note("stage player create")
-          // Bounded: if the main actor is starved by Home work, report
-          // instead of hanging until the watchdog.
+          // Mirror the app local-index player (Playback.applyBuffering
+          // + playImmediately): audio session .playback active before
+          // play, automaticallyWaitsToMinimizeStalling=false, small
+          // preferredForwardBufferDuration, explicit default audio.
+          // Run 14 used default waiting + play() and never left
+          // buffering evaluation in the simulator.
           let player = await MainActor.run { () -> AVPlayer in
-            let player = AVPlayer(playerItem:AVPlayerItem(asset:asset))
             try? AVAudioSession.sharedInstance().setCategory(.playback,mode:.moviePlayback)
             try? AVAudioSession.sharedInstance().setActive(true)
+            let item = AVPlayerItem(asset:asset)
+            item.preferredForwardBufferDuration = 2
+            if let audible, let option = audible.defaultOption ?? audible.options.first {
+              item.select(option,in:audible)
+            }
+            let player = AVPlayer(playerItem:item)
+            player.automaticallyWaitsToMinimizeStalling = false
+            player.appliesMediaSelectionCriteriaAutomatically = false
             player.isMuted = true
             // Attach a layer like the real player: a bare AVPlayer
-            // with automaticallyWaitsToMinimizeStalling=false +
-            // playImmediately stayed status=unknown, time 0, for
-            // 180s in runs 10-13 (HTTP, loader and file:// alike),
-            // while UI-attached players in other scenes advance.
+            // stayed status=unknown, time 0, for 180s in runs 10-13
+            // (HTTP, loader and file:// alike), while UI-attached
+            // players in other scenes advance.
             if let window = UIApplication.shared.connectedScenes
               .compactMap({ $0 as? UIWindowScene }).first?.windows.first {
               let layer = AVPlayerLayer(player:player)
               layer.frame = window.bounds
               window.layer.addSublayer(layer)
             }
-            player.play()
+            player.playImmediately(atRate:1)
             return player
           }
           defer { player.pause() }
           func diag() -> String {
             let item = player.currentItem
             let ranges = (item?.loadedTimeRanges ?? []).map { "\($0.timeRangeValue.start.seconds)+\($0.timeRangeValue.duration.seconds)" }.joined(separator:",")
-            return "status=\(item?.status.rawValue ?? -1) error=\(String(describing:item?.error)) rate=\(player.rate) time=\(player.currentTime().seconds) likely=\(item?.isPlaybackLikelyToKeepUp ?? false) bufferEmpty=\(item?.isPlaybackBufferEmpty ?? true) ranges=[\(ranges)] playable=\(asset.isPlayable) readable=\(asset.isReadable) tcs=\(player.timeControlStatus.rawValue) wait=\(String(describing:player.reasonForWaitingToPlay)) errlog=\(item?.errorLog()?.events.map { "\($0.errorStatusCode):\($0.errorComment ?? "")" }.joined(separator:",") ?? "none") server=[\(server.diagnosticLog)] file=[\(fileURL.lastPathComponent) size=\(fileSize)]"
+            let selected = audible.flatMap { item?.currentMediaSelection.selectedMediaOption(in:$0)?.displayName } ?? "none"
+            return "status=\(item?.status.rawValue ?? -1) error=\(String(describing:item?.error)) rate=\(player.rate) time=\(player.currentTime().seconds) likely=\(item?.isPlaybackLikelyToKeepUp ?? false) bufferEmpty=\(item?.isPlaybackBufferEmpty ?? true) ranges=[\(ranges)] playable=\(asset.isPlayable) readable=\(asset.isReadable) tcs=\(player.timeControlStatus.rawValue) wait=\(String(describing:player.reasonForWaitingToPlay)) tracks=[v\(video.count)/\(video.filter(\.isEnabled).count) a\(audio.count)/\(audio.filter(\.isEnabled).count)] audible=[\(audible?.options.count ?? -1) default=\(audible?.defaultOption?.displayName ?? "none") selected=\(selected)] errlog=\(item?.errorLog()?.events.map { "\($0.errorStatusCode):\($0.errorComment ?? "")" }.joined(separator:",") ?? "none") server=[\(server.diagnosticLog)] file=[\(fileURL.lastPathComponent) size=\(fileSize)]"
           }
           note("stage autoplay wait")
           // Diagnostics heartbeat on a dedicated GCD queue, not the
@@ -243,15 +262,24 @@ enum SceneInput {
             }
             timer.resume()
             DispatchQueue.global(qos:.utility).asyncAfter(deadline:.now()+20) {
+              // Do not touch the player here: run 14's deadline called
+              // diag()/currentTime() off-main and apparently blocked,
+              // so the poll never resumed and only the 180s watchdog
+              // fired. Resume from cached state only; the snapshot
+              // (with mainTicks, or its absence) is the evidence.
               if state.finish() {
                 timer.cancel()
-                diagBox.update("mainTicks=\(state.ticks) gcdDeadline " + diag())
-                cont.resume(returning: player.currentTime().seconds > 0.1)
+                diagBox.update("mainTicks=\(state.ticks) gcdDeadline " + diagBox.current())
+                cont.resume(returning: false)
               }
             }
           }
           guard advanced else {
-            note("FAIL \(route) autoplay \(diag())");return
+            // Snapshot, not a fresh diag(): if the main queue is
+            // starved, touching the player from here can block and
+            // only the watchdog would report. Snapshot carries
+            // mainTicks when the poll ran at all.
+            note("FAIL \(route) autoplay \(diagBox.current())");return
           }
           if route == "mkv" {
             note("stage selection")

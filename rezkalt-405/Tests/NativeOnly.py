@@ -193,8 +193,8 @@ print("PASS 4.0.16 mkv/avi main-actor player, GCD watchdog, stage diagnostics")
 # scene player mirrors real localIndex no-stall-wait playback.
 caption=(Path(__file__).resolve().parents[1]/"App/CaptionServer.swift").read_text()
 assert "isComplete: last" in caption and "func finish(_ client: NWConnection" in caption
-assert "AVPlayerLayer(player:player)" in scenes  # 4.0.24: layer-attached, default waiting
-assert "player.play()" in scenes and "deadline:.now()+180" in scenes
+assert "AVPlayerLayer(player:player)" in scenes  # layer-attached like real player
+assert "deadline:.now()+180" in scenes
 print("PASS 4.0.18 graceful FIN relay, no-stall-wait autoplay")
 # 4.0.18 round2: evidence — server request log + item diag in FAIL/watchdog
 assert "diagnosticLog" in caption and "logRequest" in caption
@@ -273,7 +273,25 @@ assert "cttsBase" in remux and "track.startOffset" in remux
 assert "presentationTS" in remux and "bitrate: bitrate" in remux
 assert "0x525A494458000004" in (Path(__file__).resolve().parents[1]/"Core/MovieIndex.swift").read_text()
 assert 'layoutTag = "v5"' in loader
-assert "AVPlayerLayer(player:player)" in scenes and "player.play()" in scenes
+assert "AVPlayerLayer(player:player)" in scenes
 assert "mainTicks=" in scenes and "gcdDeadline" in scenes and "isPlayable" in scenes
-assert "4.0.24 (145) simulator scenes" in cm
+assert "4.0.25 (146) simulator scenes" in cm
 print("PASS 4.0.24 ctts/elst normalization, esds bitrate, scene layer+poll")
+
+# 4.0.25: mkv/avi scene mirrors app local-index player — audio session
+# .playback active before play, automaticallyWaits=false, small forward
+# buffer, playImmediately, explicit default audible selection (run 14:
+# playable but stuck evaluating buffering rate, bufferEmpty); diag adds
+# tracks enabled counts + audible options/default/selected; GCD poll
+# deadline resumes from cached snapshot without touching the player
+# off-main (run 14 deadline apparently blocked, watchdog-only FAIL).
+assert "player.automaticallyWaitsToMinimizeStalling = false" in scenes
+assert "item.preferredForwardBufferDuration = 2" in scenes
+assert "player.playImmediately(atRate:1)" in scenes
+assert "audible.defaultOption ?? audible.options.first" in scenes
+assert "item.select(option,in:audible)" in scenes
+assert "appliesMediaSelectionCriteriaAutomatically = false" in scenes
+assert "tracks=[v" in scenes and "selected=\\(selected)" in scenes
+assert "diagBox.current()" in scenes
+assert "automaticallyWaitsToMinimizeStalling = !localIndex" in playback
+print("PASS 4.0.25 scene no-stall-wait, explicit default audio, diag tracks/selection")
