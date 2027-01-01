@@ -69,3 +69,26 @@ workflows:
           shasum -a 256 "$dest"
     artifacts:
       - compat/RezkaLT_4.0.11_132_SDK26_Unsigned.ipa
+
+  rezkalt-simulator:
+    name: RezkaLT 4.0.11 (132) simulator scenes
+    instance_type: mac_mini_m2
+    max_build_duration: 40
+    environment:
+      xcode: 27.2
+    scripts:
+      - name: Prepare sources
+        script: |
+          set -euo pipefail
+          curl -fsSL -o RezkaLT_4.0.4_125_Source.zip https://raw.githubusercontent.com/boyziusas/ios-builder/rezkalt-404/RezkaLT_4.0.4_125_Source.zip
+          unzip -q RezkaLT_4.0.4_125_Source.zip -d project
+          cp -R rezkalt-405/. project/
+      - name: Run iOS simulator scenes
+        script: |
+          set -uo pipefail
+          cd project
+          bash Tests/Simulator.sh 2>&1 | tee simulator.log
+          echo "SIMULATOR_EXIT=${PIPESTATUS[0]}" | tee -a simulator.log
+    artifacts:
+      - project/simulator.log
+      - project/output/simulator/*.png
