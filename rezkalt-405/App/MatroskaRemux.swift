@@ -372,7 +372,7 @@ enum MatroskaRemux {
     return value
   }
 
-  private static func esds(_ privateData: Data, video: Bool = false) -> Data {
+  private static func esds(_ privateData: Data, video: Bool = false, esID: Int = 1) -> Data {
     func descriptor(_ tag:UInt8,_ body:Data) -> Data {
       // Expanded 4-byte descriptor lengths, as ISO/ffmpeg write them;
       // compact lengths plus zero bitrates below left AVPlayer with
@@ -392,7 +392,7 @@ enum MatroskaRemux {
     rates.appendU32(video ? 2_000_000 : 128_000)  // avgBitrate
     config.append(rates)
     config.append(descriptor(5,privateData))
-    let stream = Data([0,1,0]) + descriptor(4,config) + descriptor(6,Data([2]))
+    let stream = Data([UInt8((esID >> 8) & 0xFF), UInt8(esID & 0xFF), 0]) + descriptor(4,config) + descriptor(6,Data([2]))
     return fullBox("esds",0,descriptor(3,stream))
   }
 
@@ -455,7 +455,16 @@ enum MatroskaRemux {
     return box("dec3", body)
   }
 
-  private static func sampleEntry(_ track: Track, firstFrame: Data) throws -> Data {
+  private static func btrt(_ maxBitrate: Int, _ avgBitrate: Int) -> Data {
+    var body = Data()
+    body.appendU32(0)
+    body.appendU32(UInt32(clamping: maxBitrate))
+    body.appendU32(UInt32(clamping: avgBitrate))
+    return box("btrt", body)
+  }
+
+  private static func sampleEntry(_ track: Track, firstFrame: Data, esID: Int = 1,
+                                  bitrate: Int = 0) throws -> Data {
     switch track.type {
     case 1:
       let isAVC = track.codec == "V_MPEG4/ISO/AVC"
@@ -472,7 +481,8 @@ enum MatroskaRemux {
       entry.appendU16(0x18)
       entry.appendU16(0xFFFF)
       if track.codec == "V_MPEG4/ISO/ASP" {
-        entry.append(esds(track.codecPrivate,video:true))
+        entry.append(esds(track.codecPrivate,video:true,esID:esID))
+        entry.append(btrt(bitrate > 0 ? bitrate : 4_000_000, bitrate > 0 ? bitrate : 2_000_000))
         return box("mp4v",entry)
       }
       entry.append(box(isAVC ? "avcC" : "hvcC", track.codecPrivate))
@@ -506,11 +516,13 @@ enum MatroskaRemux {
         clli.appendU16(UInt16(clamping: fall))
         entry.append(box("clli", clli))
       }
-      if track.width > 0, track.height > 0,
-         track.displayWidth > 0, track.displayHeight > 0,
-         track.displayWidth * track.height != track.displayHeight * track.width {
-        var num = track.displayWidth * track.height
-        var den = track.displayHeight * track.width
+      if track.width > 0, track.height > 0 {
+        // pasp always, as ffmpeg/AVFoundation reference files carry it;
+        // square pixels are 1:1 when display size matches coded size.
+        let displayW = track.displayWidth > 0 ? track.displayWidth : track.width
+        let displayH = track.displayHeight > 0 ? track.displayHeight : track.height
+        var num = displayW * track.height
+        var den = displayH * track.width
         var a = num, b = den
         while b != 0 { (a, b) = (b, a % b) }
         if a > 1 { num /= a; den /= a }
@@ -529,6 +541,7 @@ enum MatroskaRemux {
         clap.appendU32(UInt32(bitPattern: Int32(track.cropBottom - track.cropTop))); clap.appendU32(2)
         entry.append(box("clap", clap))
       }
+      entry.append(btrt(bitrate > 0 ? bitrate : 4_000_000, bitrate > 0 ? bitrate : 2_000_000))
       return box(isAVC ? "avc1" : "hvc1", entry)
     case 2:
       var entry = Data(count: 6)
@@ -541,15 +554,19 @@ enum MatroskaRemux {
       entry.appendU32(UInt32(track.sampleRate > 0 ? Int(track.sampleRate) : 48000) << 16)
       switch track.codec {
       case "A_AAC":
-        entry.append(esds(track.codecPrivate.isEmpty ? Data([0x11, 0x90]) : track.codecPrivate))
+        entry.append(esds(track.codecPrivate.isEmpty ? Data([0x11, 0x90]) : track.codecPrivate, esID: esID))
+        entry.append(btrt(bitrate > 0 ? bitrate : 256_000, bitrate > 0 ? bitrate : 128_000))
         return box("mp4a", entry)
       case "A_AC3":
         entry.append(dac3(firstFrame))
+        entry.append(btrt(bitrate > 0 ? bitrate : 448_000, bitrate > 0 ? bitrate : 448_000))
         return box("ac-3", entry)
       case "A_EAC3":
         entry.append(dec3(firstFrame, sampleRate: Int(track.sampleRate > 0 ? track.sampleRate : 48000)))
+        entry.append(btrt(bitrate > 0 ? bitrate : 768_000, bitrate > 0 ? bitrate : 768_000))
         return box("ec-3", entry)
       case "A_MPEG/L3":
+        entry.append(btrt(bitrate > 0 ? bitrate : 320_000, bitrate > 0 ? bitrate : 192_000))
         return box(".mp3", entry)
       default:
         throw Issue.unsupported
@@ -695,6 +712,16 @@ enum MatroskaRemux {
           // drop the millisecond jitter from ptsTS entirely.
           let start = list[0].ptsTS
           for i in list.indices { list[i].ptsTS = start + i * nominal }
+        } else if track.type == 1 {
+          // Video presentation on the same grid by presentation rank
+          // (B-frame reorder preserved): millisecond jitter otherwise
+          // becomes a 90-entry ctts with oscillating offsets, unlike
+          // reference files where ctts is absent or constant.
+          let start = list.map(\.ptsTS).min() ?? 0
+          let rank = list.indices.sorted { list[$0].ptsTS < list[$1].ptsTS }
+          for (position, i) in rank.enumerated() {
+            list[i].ptsTS = start + position * nominal
+          }
         }
         for i in list.indices {
           list[i].dts = i * nominal
@@ -791,11 +818,34 @@ enum MatroskaRemux {
           ? (track.displayWidth > 0 ? track.displayWidth : track.width) : 0
         let height = track.type == 1
           ? (track.displayHeight > 0 ? track.displayHeight : track.height) : 0
+        // Edit list as in reference files: empty edit for the first
+        // presentation offset, then the media segment. Without edts
+        // AVPlayer left the virtual-MP4 item unknown forever.
+        let firstPTS = list.map(\.ptsTS).min() ?? 0
+        let startMs = Int((Double(firstPTS) * 1000 / Double(track.timescale)).rounded())
+        let segmentMs = max(0, Int((Double(track.durationTS - firstPTS) * 1000
+          / Double(track.timescale)).rounded()))
+        var elstBody = Data()
+        if startMs > 0 {
+          elstBody.appendU32(2)
+          elstBody.appendU32(UInt32(startMs))
+          elstBody.appendU32(0xFFFF_FFFF)
+          elstBody.appendU32(0x0001_0000)
+          elstBody.appendU32(UInt32(segmentMs))
+          elstBody.appendU32(UInt32(clamping: firstPTS))
+          elstBody.appendU32(0x0001_0000)
+        } else {
+          elstBody.appendU32(1)
+          elstBody.appendU32(UInt32(segmentMs))
+          elstBody.appendU32(0)
+          elstBody.appendU32(0x0001_0000)
+        }
+        let edts = box("edts", fullBox("elst", 0, elstBody))
         var tkhd = Data()
         tkhd.appendU32(0); tkhd.appendU32(0)
         tkhd.appendU32(UInt32(index + 1))
         tkhd.appendU32(0)
-        tkhd.appendU32(UInt32((duration * 1000).rounded()))
+        tkhd.appendU32(UInt32(startMs + segmentMs))
         tkhd.append(Data(count: 8))
         tkhd.appendU16(0)
         tkhd.appendU16(track.type == 2 ? 1 : (track.type == 17 ? 2 : 0))
@@ -845,7 +895,10 @@ enum MatroskaRemux {
         } ?? Data()
         var stsd = Data()
         stsd.appendU32(1)
-        stsd.append(try sampleEntry(track, firstFrame: first))
+        let trackBytes = list.reduce(0) { $0 + $1.size }
+        let bitrate = track.durationTS > 0
+          ? Int(Double(trackBytes) * 8 * Double(track.timescale) / Double(track.durationTS)) : 0
+        stsd.append(try sampleEntry(track, firstFrame: first, esID: index + 1, bitrate: bitrate))
 
         func runs(_ values: [Int]) -> [(Int, Int)] {
           var result: [(Int, Int)] = []
@@ -899,10 +952,32 @@ enum MatroskaRemux {
           stsc.appendU32(UInt32(perChunk))
           stsc.appendU32(1)
         }
-        var co64 = Data()
-        co64.appendU32(UInt32(myChunks.count))
+        // stco when offsets fit, as reference files use; co64 only
+        // for >4 GB virtual movies.
+        let use64 = (chunkOffsets.values.max() ?? 0) > Int(UInt32.max)
+        var chunkOffsetBox = Data()
+        chunkOffsetBox.appendU32(UInt32(myChunks.count))
         for entry in myChunks {
-          co64.appendU64(UInt64(chunkOffsets[entry.offset] ?? 0))
+          if use64 {
+            chunkOffsetBox.appendU64(UInt64(chunkOffsets[entry.offset] ?? 0))
+          } else {
+            chunkOffsetBox.appendU32(UInt32(clamping: chunkOffsets[entry.offset] ?? 0))
+          }
+        }
+        let chunkOffsetsBox = fullBox(use64 ? "co64" : "stco", 0, chunkOffsetBox)
+        var roll = Data()
+        if track.type == 2 {
+          var sgpd = Data()
+          sgpd.append(Data("roll".utf8))
+          sgpd.appendU32(2)
+          sgpd.appendU32(1)
+          sgpd.appendU16(0xFFFF)
+          var sbgp = Data()
+          sbgp.append(Data("roll".utf8))
+          sbgp.appendU32(1)
+          sbgp.appendU32(UInt32(list.count))
+          sbgp.appendU32(1)
+          roll = fullBox("sgpd", 0x0100_0000, sgpd) + fullBox("sbgp", 0, sbgp)
         }
         var stsz = Data()
         stsz.appendU32(0)
@@ -911,14 +986,14 @@ enum MatroskaRemux {
 
         let stbl = box(
           "stbl",
-          fullBox("stsd", 0, stsd) + fullBox("stts", 0, stts) + ctts + stss
-            + fullBox("stsc", 0, stsc) + fullBox("co64", 0, co64) + fullBox("stsz", 0, stsz))
+          fullBox("stsd", 0, stsd) + fullBox("stts", 0, stts) + stss + ctts
+            + fullBox("stsc", 0, stsc) + fullBox("stsz", 0, stsz) + chunkOffsetsBox + roll)
         let minf = box("minf", mediaHeader + dinf + stbl)
         let mdia = box(
           "mdia", fullBox("mdhd", 0, mdhd) + fullBox("hdlr", 0, hdlr) + minf)
         let enabled = track.type == 1 || (track.type == 2 && track.number == preferred?.number)
         let name = track.title.isEmpty ? Data() : box("udta",box("name",Data(track.title.utf8)))
-        traks.append(box("trak", fullBox("tkhd", enabled ? 3 : 2, tkhd) + mdia + name))
+        traks.append(box("trak", fullBox("tkhd", enabled ? 3 : 2, tkhd) + edts + mdia + name))
       }
       return box("moov", fullBox("mvhd", 0, mvhd) + traks)
     }

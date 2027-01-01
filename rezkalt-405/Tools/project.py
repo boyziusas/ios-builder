@@ -67,7 +67,7 @@ def output(value):
 def generate():
     if not (root/"App/Assets.xcassets/AppIcon.appiconset/Icon.png").exists(): icon()
     orientations = ["UIInterfaceOrientationPortrait", "UIInterfaceOrientationLandscapeRight", "UIInterfaceOrientationLandscapeLeft"]
-    info = dict(CFBundleName="Rezka LT",CFBundleDisplayName="Rezka LT",RezkaLTRelease="142",CADisableMinimumFrameDurationOnPhone=True,CFBundleVersion="$(CURRENT_PROJECT_VERSION)",
+    info = dict(CFBundleName="Rezka LT",CFBundleDisplayName="Rezka LT",RezkaLTRelease="143",CADisableMinimumFrameDurationOnPhone=True,CFBundleVersion="$(CURRENT_PROJECT_VERSION)",
         CFBundleIdentifier="$(PRODUCT_BUNDLE_IDENTIFIER)",CFBundleExecutable="$(EXECUTABLE_NAME)",
         CFBundleShortVersionString="$(MARKETING_VERSION)",CFBundleInfoDictionaryVersion="6.0",
         CFBundlePackageType="APPL",CFBundleDevelopmentRegion="lt",CFBundleLocalizations=["lt","en"],
@@ -100,7 +100,7 @@ def generate():
     products = add("PBXGroup","products",name="Products",children=[product],sourceTree="<group>")
     top = add("PBXGroup","top",children=refs+[products],sourceTree="<group>")
     settings = dict(PRODUCT_BUNDLE_IDENTIFIER="lt.matas.RezkaLT",PRODUCT_NAME="RezkaLT",INFOPLIST_FILE="App/Info.plist",
-        GENERATE_INFOPLIST_FILE="NO",MARKETING_VERSION="4.0.21",CURRENT_PROJECT_VERSION="142",TARGETED_DEVICE_FAMILY="1,2",
+        GENERATE_INFOPLIST_FILE="NO",MARKETING_VERSION="4.0.22",CURRENT_PROJECT_VERSION="143",TARGETED_DEVICE_FAMILY="1,2",
         ASSETCATALOG_COMPILER_APPICON_NAME="AppIcon",SUPPORTS_MACCATALYST="NO",SWIFT_VERSION="5.0",SDKROOT="iphoneos",
         SWIFT_STRICT_CONCURRENCY="minimal",SWIFT_DEFAULT_ACTOR_ISOLATION="nonisolated",SWIFT_EMIT_LOC_STRINGS="NO",
         IPHONEOS_DEPLOYMENT_TARGET="26.0",LD_RUNPATH_SEARCH_PATHS=["$(inherited)","@executable_path/Frameworks"])

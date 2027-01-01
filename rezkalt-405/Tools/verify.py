@@ -13,10 +13,10 @@ def verify(file, compat=False):
         require(ipa.testzip() is None,"IPA CRC")
         root = "Payload/RezkaLT.app/"
         data = plistlib.loads(ipa.read(root+"Info.plist"))
-        require(data["CFBundleDisplayName"]=="Rezka LT" and data["CFBundleName"]=="Rezka LT" and data["RezkaLTRelease"]=="142","Wrong release")
+        require(data["CFBundleDisplayName"]=="Rezka LT" and data["CFBundleName"]=="Rezka LT" and data["RezkaLTRelease"]=="143","Wrong release")
         require(data.get("UIBackgroundModes")==["audio"] and data.get("LSSupportsOpeningDocumentsInPlace"),"Wrong background or document modes")
         require(data.get("CADisableMinimumFrameDurationOnPhone") is True,"Missing ProMotion opt-in")
-        require(data["CFBundleShortVersionString"]=="4.0.21" and str(data["CFBundleVersion"])=="142","Unexpected build")
+        require(data["CFBundleShortVersionString"]=="4.0.22" and str(data["CFBundleVersion"])=="143","Unexpected build")
         require(data["CFBundleIdentifier"]=="lt.matas.RezkaLT" and data["MinimumOSVersion"]=="26.0","Bundle or target")
         require("public.movie" in data["CFBundleDocumentTypes"][0]["LSItemContentTypes"],"Missing file association")
         require(all(k in data["CFBundleDocumentTypes"][0]["LSItemContentTypes"] for k in ["org.matroska.mkv","org.webmproject.webm","public.avi","public.mpeg-2-transport-stream"]),"Missing mkv webm avi ts document types")
@@ -50,7 +50,7 @@ def verify(file, compat=False):
                 validated = True
             offset += size
         require(validated,"Missing LC_BUILD_VERSION")
-        print("IPA_OK 4.0.21/142",name,"arm64 unsigned")
+        print("IPA_OK 4.0.22/143",name,"arm64 unsigned")
 
 if __name__ == "__main__":
     verify(pathlib.Path(sys.argv[1]),sys.argv[2:]==["--sdk26"])

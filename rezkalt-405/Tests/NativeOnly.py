@@ -239,3 +239,14 @@ assert "256_000" in remux and "descriptor(6,Data([2]))" in remux
 validator=(Path(__file__).resolve().parent/"VirtualMP4Validator.py").read_text()
 assert "stts sum" in validator and "constant-frame" in validator
 print("PASS 4.0.21 constant-rate virtual MP4 timing, esds, validator")
+
+# 4.0.22: virtual MP4 structure matches ffmpeg reference box-by-box:
+# edts/elst, stco (co64 only >4GB), stbl order, pasp+btrt, esds ES_ID
+# per track, sgpd/sbgp roll, video pts snapped to grid by rank.
+assert 'box("edts", fullBox("elst"' in remux and '0xFFFF_FFFF' in remux
+assert '"stco"' in remux and 'use64' in remux
+assert 'stss + ctts' in remux
+assert 'func btrt' in remux and 'esID: index + 1' in remux
+assert '"sgpd"' in remux and '"sbgp"' in remux
+assert 'presentation rank' in remux
+print("PASS 4.0.22 virtual MP4 reference structure elst/stco/btrt/roll")
