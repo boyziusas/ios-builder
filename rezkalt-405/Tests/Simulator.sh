@@ -34,7 +34,7 @@ for name in programme import imported badfile external compatible mkv avi picker
     # before compatible/mkv/avi/warm wrote their result on slow CI.
     case "$name" in
       programme|import|imported|badfile|external|compatible|mkv|avi|warm|seven)
-        for _ in $(seq 1 90); do [[ -s "$data/Documents/$name.txt" ]] && break; sleep 1; done ;;
+        for _ in $(seq 1 120); do grep -qsE '^(PASS|FAIL)' "$data/Documents/$name.txt" && break; sleep 1; done ;;
     esac
     kill -0 "$pid"
     xcrun simctl io "$phone" screenshot "$dest/$name.png"
@@ -49,6 +49,7 @@ status=0
 for name in programme import imported badfile external compatible warm controls popover mkv avi seven; do
     result="$(cat "$data/Documents/$name.txt" 2>/dev/null || echo "FAIL missing $name result")"
     echo "$result"
+    cat "$data/Documents/$name-stage.txt" 2>/dev/null; echo
     [[ "$result" = PASS* ]] || status=1
 done
 exit "$status"

@@ -164,10 +164,13 @@ assert "qualityOpen || episode != nil" in details
 assert "if qualityOpen, prefs.quality != QualityPolicy.ask" in details
 assert "exportPresets(compatibleWith:asset)" in picker
 sim = code("Tests/Simulator.sh")
-assert "seq 1 90" in sim and 'rm -f "$data/Documents/$name.txt"' in sim
+assert "seq 1 120" in sim and 'rm -f "$data/Documents/$name.txt"' in sim
 print("PASS 4.0.12 remote pause intent, warm probe, export presets, simulator result wait")
-# 4.0.13 simulator mkv/avi
+# 4.0.14 simulator mkv/avi: stage notes must not satisfy the harness
+# completion poll, which terminated the app mid-AVPlayer-check.
 scenes=(Path(__file__).resolve().parents[1]/"Tests/Scenes.swift").read_text()
 assert "Task.detached(priority:.userInitiated)" in scenes and "server.open(localOnly:true)" in scenes
-assert 'note("stage indexed")' in scenes
-print("PASS 4.0.13 mkv/avi scene detached, staged, deadline-bounded")
+assert 'route+"-stage.txt"' in scenes and 'note("stage indexed")' in scenes
+assert "loadMediaSelectionGroup" in scenes and "Deadline.run(15) { try await asset.loadMediaSelectionGroup" in scenes
+assert "grep -qsE '^(PASS|FAIL)'" in sim
+print("PASS 4.0.14 mkv/avi stage file separate, harness waits PASS/FAIL, waits bounded")

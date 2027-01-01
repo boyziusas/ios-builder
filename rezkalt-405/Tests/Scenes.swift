@@ -93,7 +93,15 @@ enum SceneInput {
       // starved this scene past the harness wait on slow CI.
       Task.detached(priority:.userInitiated) {
         let dest = URL.documentsDirectory.appendingPathComponent(route+".txt")
-        func note(_ text:String) { try? text.write(to:dest,atomically:true,encoding:.utf8) }
+        // Stage notes go to a separate file: the harness polls route.txt
+        // for completion, so a stage note there made it terminate the app
+        // (next scene launch) mid-AVPlayer-check on slow CI.
+        let stageDest = URL.documentsDirectory.appendingPathComponent(route+"-stage.txt")
+        var stage = "start"
+        func note(_ text:String) {
+          if text.hasPrefix("stage ") { stage = text; try? text.write(to:stageDest,atomically:true,encoding:.utf8) }
+          else { try? text.write(to:dest,atomically:true,encoding:.utf8) }
+        }
         guard let file = Bundle.main.url(forResource:"index",withExtension:route) else {note("FAIL no fixture");return}
         do {
           let indexed = try MatroskaRemux.index(file)
@@ -106,15 +114,17 @@ enum SceneInput {
           guard let url = parts.url else { note("FAIL loopback");return }
           var req = URLRequest(url:url,timeoutInterval:4)
           req.setValue("bytes=17-649",forHTTPHeaderField:"Range")
-          let (body,response) = try await URLSession.shared.data(for:req)
+          let (body,response) = try await Deadline.run(6) { try await URLSession.shared.data(for:req) }
           guard let http = response as? HTTPURLResponse, http.statusCode == 206,
             http.mimeType == "video/mp4", body == indexed.read(offset:17,count:633) else { note("FAIL \(route) HTTP range");return }
           note("stage range ok")
+          note("stage asset load")
           let asset = AVURLAsset(url:url)
           let duration = try await Deadline.run(15) { try await asset.load(.duration).seconds }
           let audio = try await Deadline.run(15) { try await asset.loadTracks(withMediaType:.audio) }
           let video = try await Deadline.run(15) { try await asset.loadTracks(withMediaType:.video) }
           guard duration > 5.8, duration < 6.2, !audio.isEmpty, !video.isEmpty else {note("FAIL \(route) tracks \(duration)");return}
+          note("stage tracks ok")
           let player = AVPlayer(playerItem:AVPlayerItem(asset:asset))
           player.isMuted = true
           player.play()
@@ -126,7 +136,7 @@ enum SceneInput {
           guard player.currentTime().seconds > 0.1 else { note("FAIL \(route) autoplay");return }
           if route == "mkv" {
             guard audio.count == 2, let current = player.currentItem,
-                  let tracks = try await asset.loadMediaSelectionGroup(for:.audible),
+                  let tracks = try await Deadline.run(15) { try await asset.loadMediaSelectionGroup(for:.audible) },
                   tracks.options.count == 2 else { note("FAIL MKV alternate group, audio=\(audio.count)"); return }
             for option in tracks.options + [tracks.options[0]] {
               current.select(option,in:tracks)
@@ -135,13 +145,15 @@ enum SceneInput {
             }
           }
           note("stage playing")
+          note("stage seek")
           let seek = await Deadline.value(15) { await player.seek(to:CMTime(seconds:3,preferredTimescale:600),toleranceBefore:.zero,toleranceAfter:.zero) } ?? false
           try await Task.sleep(for:.milliseconds(500))
           guard seek, player.currentTime().seconds > 3.05 else { note("FAIL \(route) seek");return }
+          note("stage frame")
           let still = try await Deadline.run(15) { try await AVAssetImageGenerator(asset:asset).image(at:CMTime(seconds:2,preferredTimescale:600)) }
           guard still.image.width == 192 else { note("FAIL \(route) frame");return }
           note("PASS \(route) 206 seek, \(audio.count) audio tracks, AVPlayer advanced and decoded frame" + (route == "mkv" ? ", switched EN/LT/EN" : ""))
-        } catch { note("FAIL \(route) \(error.localizedDescription)") }
+        } catch { note("FAIL \(route) at \(stage): \(error.localizedDescription)") }
       }
       return
     }
