@@ -199,7 +199,7 @@ print("PASS 4.0.18 graceful FIN relay, no-stall-wait autoplay")
 # 4.0.18 round2: evidence — server request log + item diag in FAIL/watchdog
 assert "diagnosticLog" in caption and "logRequest" in caption
 assert "likely=" in scenes and "ranges=[" in scenes and "server=[" in scenes
-assert "stage autoplay wait \\(diag())" in scenes
+assert "diagBox.update(diag())" in scenes
 print("PASS 4.0.18 mkv/avi diag evidence, server request log, Accept-Ranges")
 
 # 4.0.19 round3: diagnostics harvested into artifacts + printed;
@@ -217,3 +217,15 @@ sim=(Path(__file__).resolve().parent/"Simulator.sh").read_text()
 assert "simulator diagnostics (harvested)" in sim
 assert "output/simulator/*.txt" in (Path(__file__).resolve().parents[2]/"stage/codemagic.yaml").read_text()
 print("PASS 4.0.19 resource-loader local MKV/AVI, Now Playing resume, diag artifacts")
+
+# 4.0.20 round4: GCD diag heartbeat (not main/cooperative), main-queue
+# autoplay poll, mkv/avi scene isolated from Home, loader serial
+# delegate queue + async serve + entry log + wanted fix + eviction.
+assert "SceneDiagBox" in scenes and "rezka.scene.diag" in scenes
+assert "diagBox.heartbeat()" in scenes and "withCheckedContinuation" in scenes
+assert "DispatchSource.makeTimerSource(queue:.main)" in scenes
+assert 'case "mkv", "avi":' in scenes
+assert "rezka.virtual.loader" in loader and "objc_setAssociatedObject" in loader
+assert "registryOrder" in loader and "removeAll()" not in loader
+assert 'note("req off=' in loader and "requestedLength - already" in loader
+print("PASS 4.0.20 GCD diag heartbeat, main-queue poll, loader queue/serve")

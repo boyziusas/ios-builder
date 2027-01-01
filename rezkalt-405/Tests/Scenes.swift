@@ -2,6 +2,21 @@ import MediaPlayer
 import AVKit
 import SwiftUI
 
+/// Lock-protected snapshot for the mkv/avi scene: the GCD diagnostics
+/// timer reads this (plus the server/loader logs) without touching the
+/// main actor or the cooperative pool, so a starved main actor still
+/// leaves a per-second heartbeat in the stage file.
+private final class SceneDiagBox: @unchecked Sendable {
+  private let lock = NSLock()
+  private var snapshot = "none"
+  private var ticks = 0
+  func update(_ text: String) { lock.lock(); snapshot = text; lock.unlock() }
+  func heartbeat() -> String {
+    lock.lock(); ticks += 1; let tick = ticks; let snap = snapshot; lock.unlock()
+    return "gcd=\(tick) snapshot=[\(snap)]"
+  }
+}
+
 enum SceneInput {
   static let route = ProcessInfo.processInfo.environment["RZ_SCENE"] ?? "home"
   static let names = [
@@ -158,15 +173,45 @@ enum SceneInput {
             return "status=\(item?.status.rawValue ?? -1) error=\(String(describing:item?.error)) rate=\(player.rate) time=\(player.currentTime().seconds) likely=\(item?.isPlaybackLikelyToKeepUp ?? false) bufferEmpty=\(item?.isPlaybackBufferEmpty ?? true) ranges=[\(ranges)] server=[\(server.diagnosticLog)] loader=[\(VirtualMovieLoader.loader(for: loaderURL)?.diagnosticLog ?? "none")]"
           }
           note("stage autoplay wait")
-          var advanced = false
-          // Poll directly, not via MainActor.run each tick: a starved
-          // main actor must not stall the check itself. Snapshot diag
-          // into the stage file every second so the watchdog FAIL
-          // carries item + server evidence.
-          for tick in 0..<100 {
-            try await Task.sleep(for:.milliseconds(100))
-            if player.currentTime().seconds > 0.1 { advanced = true; break }
-            if tick % 10 == 9 { note("stage autoplay wait \(diag())") }
+          // Diagnostics heartbeat on a dedicated GCD queue, not the
+          // main actor and not the cooperative pool: run 9 left only
+          // the plain stage line, i.e. the detached task's sleep/diag
+          // never ran again after tracks. This timer keeps writing
+          // every second even if both pools starve; the snapshot is
+          // refreshed by the main-queue poll below, so a stale
+          // snapshot next to a growing gcd counter proves main-actor
+          // starvation, while a fresh snapshot with rate/time stuck
+          // proves a player/loader stall.
+          let diagBox = SceneDiagBox()
+          diagBox.update(diag())
+          let diagTimer = DispatchSource.makeTimerSource(
+            queue: DispatchQueue(label:"rezka.scene.diag", qos:.utility))
+          diagTimer.schedule(deadline:.now()+1, repeating:1)
+          diagTimer.setEventHandler { [diagBox, server, loaderURL, stageDest] in
+            let text = "stage autoplay wait \(diagBox.heartbeat()) server=[\(server.diagnosticLog)] loader=[\(VirtualMovieLoader.loader(for: loaderURL)?.diagnosticLog ?? "none")]"
+            try? text.write(to:stageDest, atomically:true, encoding:.utf8)
+          }
+          diagTimer.resume()
+          defer { diagTimer.cancel() }
+          // Poll on the main queue (the player's own queue), not from
+          // this detached task: AVPlayer is not thread-safe, and
+          // currentTime()/loadedTimeRanges from the cooperative pool
+          // can block on the player's internal lock. The continuation
+          // resumes exactly once, on main.
+          let advanced = await withCheckedContinuation { (cont: CheckedContinuation<Bool, Never>) in
+            var ticks = 0
+            var done = false
+            let timer = DispatchSource.makeTimerSource(queue:.main)
+            timer.schedule(deadline:.now()+0.1, repeating:0.1)
+            timer.setEventHandler {
+              ticks += 1
+              diagBox.update(diag())
+              let time = player.currentTime().seconds
+              if time > 0.1 || ticks >= 100 {
+                if !done { done = true; timer.cancel(); cont.resume(returning: time > 0.1) }
+              }
+            }
+            timer.resume()
           }
           guard advanced else {
             note("FAIL \(route) autoplay \(diag())");return
@@ -455,6 +500,12 @@ struct SampleHome: View {
 
   @ViewBuilder private var sample: some View {
     switch SceneInput.route {
+    case "mkv", "avi":
+      // Headless index/loader/player check: do not load Home (feed,
+      // artwork, pool) in parallel — that work starved the main
+      // actor and the cooperative pool on slow CI and the scene
+      // never got past autoplay wait. Assertions unchanged.
+      Color.black
     case "header":
       TrailerScreen(work:SceneInput.movie,record:nil,preview:SceneInput.clip.map { Stream(url:$0) })
     case "covers":
