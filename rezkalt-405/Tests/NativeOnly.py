@@ -229,3 +229,13 @@ assert "rezka.virtual.loader" in loader and "objc_setAssociatedObject" in loader
 assert "registryOrder" in loader and "removeAll()" not in loader
 assert 'note("req off=' in loader and "requestedLength - already" in loader
 print("PASS 4.0.20 GCD diag heartbeat, main-queue poll, loader queue/serve")
+
+# 4.0.21: constant-rate timing grid (AAC 1024, video nominal) instead
+# of ms-rounded stts deltas; esds expanded lengths + nonzero bitrates;
+# structural validator for the generated virtual MP4.
+remux=(Path(__file__).resolve().parents[1]/"App/MatroskaRemux.swift").read_text()
+assert "samplesPerFrame" in remux and "list[i].dts = i * nominal" in remux
+assert "256_000" in remux and "descriptor(6,Data([2]))" in remux
+validator=(Path(__file__).resolve().parent/"VirtualMP4Validator.py").read_text()
+assert "stts sum" in validator and "constant-frame" in validator
+print("PASS 4.0.21 constant-rate virtual MP4 timing, esds, validator")

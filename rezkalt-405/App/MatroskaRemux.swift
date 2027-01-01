@@ -374,16 +374,25 @@ enum MatroskaRemux {
 
   private static func esds(_ privateData: Data, video: Bool = false) -> Data {
     func descriptor(_ tag:UInt8,_ body:Data) -> Data {
+      // Expanded 4-byte descriptor lengths, as ISO/ffmpeg write them;
+      // compact lengths plus zero bitrates below left AVPlayer with
+      // an item that never became ready on the virtual MP4.
       var n = body.count
-      var length = [UInt8(n & 127)]
-      n >>= 7
-      while n > 0 { length.insert(UInt8(n & 127) | 128, at:0); n >>= 7 }
+      var length: [UInt8] = []
+      for _ in 0..<4 {
+        length.insert(UInt8(n & 127) | (length.isEmpty ? 0 : 128), at:0)
+        n >>= 7
+      }
       return Data([tag]+length) + body
     }
     var config = Data(video ? [0x20,0x11] : [0x40,0x15])
-    config.append(Data(count:11))
+    config.append(Data(count:3))  // bufferSizeDB
+    var rates = Data()
+    rates.appendU32(video ? 4_000_000 : 256_000)  // maxBitrate
+    rates.appendU32(video ? 2_000_000 : 128_000)  // avgBitrate
+    config.append(rates)
     config.append(descriptor(5,privateData))
-    let stream = Data([0,1,0]) + descriptor(4,config) + Data([6,1,2])
+    let stream = Data([0,1,0]) + descriptor(4,config) + descriptor(6,Data([2]))
     return fullBox("esds",0,descriptor(3,stream))
   }
 
@@ -664,24 +673,58 @@ enum MatroskaRemux {
       for i in list.indices {
         list[i].ptsTS = Int((list[i].pts * Double(track.timescale)).rounded())
       }
-      let sortedPTS = list.map(\.ptsTS).sorted()
-      var shift = 0
-      for i in list.indices { shift = max(shift, sortedPTS[i] - list[i].ptsTS) }
-      for i in list.indices {
-        list[i].dts = sortedPTS[i] - shift - (sortedPTS.first ?? 0)
-      }
-      for i in list.indices {
-        if let blockDuration = list[i].blockDuration, blockDuration > 0 {
-          list[i].duration = max(1, Int((blockDuration * Double(track.timescale)).rounded()))
-        } else if i + 1 < list.count {
-          list[i].duration = max(1, list[i + 1].dts - list[i].dts)
-        } else if track.defaultDuration > 0 {
-          list[i].duration = max(
-            1, Int((track.defaultDuration * Double(track.timescale)).rounded()))
-        } else if list.count > 1 {
-          list[i].duration = list[list.count - 2].duration
-        } else {
-          list[i].duration = track.timescale
+      // Constant-rate timing grid. Container timestamps are rounded
+      // to milliseconds, so deriving stts deltas from them gives AAC
+      // frames alternating 1008/1056 samples at 48 kHz instead of
+      // the fixed 1024 every AAC frame decodes to (video likewise
+      // 6030/5940 instead of 6000 at 15 fps). ffmpeg tolerates that;
+      // AVPlayer got the whole virtual MP4, tracks loaded, then the
+      // item stayed unknown forever and never advanced. Snap decode
+      // timing to the nominal frame duration; presentation offsets
+      // stay in ctts.
+      let samplesPerFrame = track.type == 2
+        ? (track.codec == "A_AAC" ? 1024
+           : track.codec == "A_MPEG/L3" ? 1152 : 1536) : 0
+      let nominal = samplesPerFrame > 0 ? samplesPerFrame
+        : track.defaultDuration > 0
+          ? max(1, Int((track.defaultDuration * Double(track.timescale)).rounded()))
+          : 0
+      if nominal > 0, !list.isEmpty {
+        if track.type == 2 {
+          // Audio presentation is the same grid (plus start offset):
+          // drop the millisecond jitter from ptsTS entirely.
+          let start = list[0].ptsTS
+          for i in list.indices { list[i].ptsTS = start + i * nominal }
+        }
+        for i in list.indices {
+          list[i].dts = i * nominal
+          list[i].duration = nominal
+        }
+        // B-frame reorder / start offset: keep ctts non-negative.
+        var ptsShift = 0
+        for i in list.indices {
+          ptsShift = max(ptsShift, list[i].dts - list[i].ptsTS)
+        }
+        if ptsShift > 0 {
+          for i in list.indices { list[i].ptsTS += ptsShift }
+        }
+      } else {
+        let sortedPTS = list.map(\.ptsTS).sorted()
+        var shift = 0
+        for i in list.indices { shift = max(shift, sortedPTS[i] - list[i].ptsTS) }
+        for i in list.indices {
+          list[i].dts = max(0, sortedPTS[i] - shift - (sortedPTS.first ?? 0))
+        }
+        for i in list.indices {
+          if let blockDuration = list[i].blockDuration, blockDuration > 0 {
+            list[i].duration = max(1, Int((blockDuration * Double(track.timescale)).rounded()))
+          } else if i + 1 < list.count {
+            list[i].duration = max(1, list[i + 1].dts - list[i].dts)
+          } else if list.count > 1 {
+            list[i].duration = list[list.count - 2].duration
+          } else {
+            list[i].duration = track.timescale
+          }
         }
       }
       track.durationTS = list.map { $0.dts + $0.duration }.max() ?? 0
