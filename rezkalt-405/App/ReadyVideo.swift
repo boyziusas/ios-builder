@@ -13,6 +13,9 @@ final class ReadyVideo {
 
   static func item(for stream: Stream, resolution: Int) -> AVPlayerItem {
     if stream.url.isFileURL { return AVPlayerItem(url:stream.url) }
+    if let asset = VirtualMovieLoader.asset(for: stream.url) {
+      return AVPlayerItem(asset: asset)
+    }
     let item = AVPlayerItem(asset: stream.asset())
     item.preferredPeakBitRate = 0
     item.preferredMaximumResolution = .zero

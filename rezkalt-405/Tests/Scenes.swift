@@ -127,7 +127,10 @@ enum SceneInput {
             http.mimeType == "video/mp4", body == indexed.read(offset:17,count:633) else { note("FAIL \(route) HTTP range");return }
           note("stage range ok")
           note("stage asset load")
-          let asset = AVURLAsset(url:url)
+          // Local playback asset via resource loader (HTTP localhost
+          // autoplay stall); HTTP range above still asserts the relay.
+          let loaderURL = VirtualMovieLoader.register(indexed)
+          guard let asset = VirtualMovieLoader.asset(for: loaderURL) else { note("FAIL \(route) loader"); return }
           let duration = try await Deadline.run(15) { try await asset.load(.duration).seconds }
           let audio = try await Deadline.run(15) { try await asset.loadTracks(withMediaType:.audio) }
           let video = try await Deadline.run(15) { try await asset.loadTracks(withMediaType:.video) }
@@ -152,7 +155,7 @@ enum SceneInput {
           func diag() -> String {
             let item = player.currentItem
             let ranges = (item?.loadedTimeRanges ?? []).map { "\($0.timeRangeValue.start.seconds)+\($0.timeRangeValue.duration.seconds)" }.joined(separator:",")
-            return "status=\(item?.status.rawValue ?? -1) error=\(String(describing:item?.error)) rate=\(player.rate) time=\(player.currentTime().seconds) likely=\(item?.isPlaybackLikelyToKeepUp ?? false) bufferEmpty=\(item?.isPlaybackBufferEmpty ?? true) ranges=[\(ranges)] server=[\(server.diagnosticLog)]"
+            return "status=\(item?.status.rawValue ?? -1) error=\(String(describing:item?.error)) rate=\(player.rate) time=\(player.currentTime().seconds) likely=\(item?.isPlaybackLikelyToKeepUp ?? false) bufferEmpty=\(item?.isPlaybackBufferEmpty ?? true) ranges=[\(ranges)] server=[\(server.diagnosticLog)] loader=[\(VirtualMovieLoader.loader(for: loaderURL)?.diagnosticLog ?? "none")]"
           }
           note("stage autoplay wait")
           var advanced = false

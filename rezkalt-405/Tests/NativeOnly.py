@@ -159,7 +159,7 @@ assert "movie.duration" in code("App/DocumentPicker.swift")
 print("PASS 4.0.11 AirPlay, UI, catalog and download fixes")
 # 4.0.12 simulator fixes
 session = code("App/PlaybackSession.swift")
-assert "item.wantsPlayback = false" in session and "item.wantsPlayback = true" in session
+assert "item.wantsPlayback = false" in session and "item.resume()" in session
 assert "qualityOpen || episode != nil" in details
 assert "if qualityOpen, prefs.quality != QualityPolicy.ask" in details
 assert "exportPresets(compatibleWith:asset)" in picker
@@ -201,3 +201,19 @@ assert "diagnosticLog" in caption and "logRequest" in caption
 assert "likely=" in scenes and "ranges=[" in scenes and "server=[" in scenes
 assert "stage autoplay wait \\(diag())" in scenes
 print("PASS 4.0.18 mkv/avi diag evidence, server request log, Accept-Ranges")
+
+# 4.0.19 round3: diagnostics harvested into artifacts + printed;
+# Now Playing resume explicit; local MKV/AVI via resource loader.
+loader=(Path(__file__).resolve().parents[1]/"App/VirtualMovieLoader.swift").read_text()
+assert "AVAssetResourceLoaderDelegate" in loader and "isByteRangeAccessSupported = true" in loader
+assert "VirtualMovieLoader.asset" in (Path(__file__).resolve().parents[1]/"App/ReadyVideo.swift").read_text()
+assert "VirtualMovieLoader.register(movie)" in (Path(__file__).resolve().parents[1]/"App/DocumentPicker.swift").read_text()
+assert "loader=[" in scenes
+session=(Path(__file__).resolve().parents[1]/"App/PlaybackSession.swift").read_text()
+assert "item.resume()" in session
+playback=(Path(__file__).resolve().parents[1]/"App/Playback.swift").read_text()
+assert "func resume()" in playback and "seekIntentPlaying = true" in playback
+sim=(Path(__file__).resolve().parent/"Simulator.sh").read_text()
+assert "simulator diagnostics (harvested)" in sim
+assert "output/simulator/*.txt" in (Path(__file__).resolve().parents[2]/"stage/codemagic.yaml").read_text()
+print("PASS 4.0.19 resource-loader local MKV/AVI, Now Playing resume, diag artifacts")

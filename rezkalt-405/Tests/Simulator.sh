@@ -106,5 +106,11 @@ for name in programme import imported badfile external compatible warm controls 
     fi
     [[ "$result" = PASS* ]] || status=1
 done
+echo "=== simulator diagnostics (harvested) ==="
+for f in "$dest"/*.txt; do
+    [[ -e "$f" ]] || continue
+    echo "--- $(basename "$f")"
+    cat "$f" 2>/dev/null || true; echo
+done
 if [[ "$status" -eq 0 ]]; then echo "PASS simulator scenes"; else echo "FAIL simulator scenes"; fi
 exit "$status"

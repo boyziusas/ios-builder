@@ -466,7 +466,11 @@ extension Playback {
             if self.external, url.host == "127.0.0.1" {
               self.prepareRelay()
             } else {
-              self.install(stream,position:self.lastKnown,autoplay:self.wantsPlayback)
+              // Local playback via resource loader, not localhost HTTP
+              // (AVPlayer autoplay stall); containerStream keeps the
+              // HTTP URL for the AirPlay relay/embedded source.
+              let local = Stream(url: VirtualMovieLoader.register(movie))
+              self.install(local,position:self.lastKnown,autoplay:self.wantsPlayback)
             }
             return
           } catch { server.close(); throw error }

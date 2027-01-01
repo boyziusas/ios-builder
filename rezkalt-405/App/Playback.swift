@@ -1066,6 +1066,19 @@ final class Playback: Identifiable {
     }
   }
 
+  /// Remote/Now Playing play is explicit intent: resume even when the
+  /// player is waitingToPlay (not .paused), where toggle() via the
+  /// session handler used to no-op and playback never resumed.
+  func resume() {
+    wantsPlayback = true
+    if seeking { seekIntentPlaying = true; return }
+    if let item = player.currentItem, item.duration.seconds.isFinite,
+      item.duration.seconds - player.currentTime().seconds <= 0.3
+    { player.seek(to: .zero) }
+    player.playImmediately(atRate: speed)
+    PlaybackSession.shared.publish(self)
+  }
+
   func toggle() {
     if seeking {
       seekIntentPlaying.toggle()
