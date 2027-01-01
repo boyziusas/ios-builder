@@ -208,7 +208,7 @@ loader=(Path(__file__).resolve().parents[1]/"App/VirtualMovieLoader.swift").read
 assert "AVAssetResourceLoaderDelegate" in loader and "isByteRangeAccessSupported = true" in loader
 assert "VirtualMovieLoader.asset" in (Path(__file__).resolve().parents[1]/"App/ReadyVideo.swift").read_text()
 assert "VirtualMovieLoader.register(movie)" in (Path(__file__).resolve().parents[1]/"App/DocumentPicker.swift").read_text()
-assert "loader=[" in scenes
+assert "file=[" in scenes
 session=(Path(__file__).resolve().parents[1]/"App/PlaybackSession.swift").read_text()
 assert "item.resume()" in session
 playback=(Path(__file__).resolve().parents[1]/"App/Playback.swift").read_text()
@@ -250,3 +250,16 @@ assert 'func btrt' in remux and 'esID: index + 1' in remux
 assert '"sgpd"' in remux and '"sbgp"' in remux
 assert 'presentation rank' in remux
 print("PASS 4.0.22 virtual MP4 reference structure elst/stco/btrt/roll")
+
+# 4.0.23: local MKV/AVI from materialized temp file (streaming write,
+# fingerprint cache, .partial then move), loader only as fallback;
+# harness exit reflects FAIL (no zsh PIPESTATUS, step exits with code).
+assert "enum VirtualMovieFile" in loader and "static func materialize" in loader
+assert "partial-" in loader and "moveItem" in loader and "layoutTag" in loader
+assert "VirtualMovieFile.materialize(movie)" in (Path(__file__).resolve().parents[1]/"App/DocumentPicker.swift").read_text()
+assert "VirtualMovieFile.materialize(indexed)" in scenes and "AVURLAsset(url: fileURL)" in scenes
+assert "grep -qs '^FAIL'" in sim
+cm=(Path(__file__).resolve().parents[2]/"stage/codemagic.yaml").read_text()
+assert "${PIPESTATUS" not in cm and "SIMULATOR_EXIT=$code" in cm and "exit $code" in cm
+assert "4.0.23 (144) simulator scenes" in cm
+print("PASS 4.0.23 materialized temp-file local MKV/AVI, harness exit on FAIL")

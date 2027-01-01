@@ -130,3 +130,111 @@ final class VirtualMovieLoader: NSObject, AVAssetResourceLoaderDelegate, @unchec
     return true
   }
 }
+
+/// Materialized virtual MP4 on disk for local playback. Run 12 proved
+/// the resource loader served every byte yet AVPlayerItem stayed
+/// status=unknown (time 0, empty ranges) in the simulator, same as
+/// localhost HTTP before it. A plain file:// URL removes both the
+/// loader and the HTTP server from the local path: if file playback
+/// also stalls, the generated moov itself is the culprit and the
+/// scene diagnostics will show it without serving variables.
+/// HTTP relay stays for AirPlay, where the TV needs a LAN URL.
+enum VirtualMovieFile {
+  // Bump when the generated MP4 layout changes so a stale cached
+  // file from an older remux is never reused.
+  private static let layoutTag = "v4"
+
+  /// Content fingerprint of the virtual movie itself (size + FNV-1a
+  /// over head/tail/interior probes of the assembled MP4, header
+  /// included), so the cache survives reinstalls and container moves
+  /// and can never serve a different movie's bytes.
+  static func fingerprint(_ movie: VirtualMovie) -> String {
+    func hash(offset: Int, length: Int) -> UInt64 {
+      var result: UInt64 = 14695981039346656037
+      for byte in movie.read(offset: offset, count: length) {
+        result = (result ^ UInt64(byte)) &* 1099511628211
+      }
+      return result ^ (result >> 32)
+    }
+    let chunk = 1_048_576
+    let head = hash(offset: 0, length: chunk)
+    let tail = hash(offset: max(0, movie.count - chunk), length: chunk)
+    let third = hash(offset: movie.count / 3, length: 65_536)
+    let twoThirds = hash(offset: movie.count * 2 / 3, length: 65_536)
+    return "\(layoutTag)-\(movie.count)-\(String(head, radix: 16))-\(String(tail, radix: 16))-\(String(third, radix: 16))-\(String(twoThirds, radix: 16))"
+  }
+
+  static func cachedURL(_ movie: VirtualMovie) -> URL {
+    FileManager.default.temporaryDirectory
+      .appendingPathComponent("VirtualMovies", isDirectory: true)
+      .appendingPathComponent(fingerprint(movie) + ".mp4")
+  }
+
+  /// Streaming write in 4 MiB chunks from VirtualMovie.read; the
+  /// whole movie is never held in memory. Cached by fingerprint:
+  /// a size-matching cache file is reused as-is. The write goes to
+  /// a .partial sibling and is moved into place only when complete,
+  /// so a killed write can never be mistaken for a playable file.
+  static func materialize(_ movie: VirtualMovie) async throws -> URL {
+    let worker = Task.detached(priority: .userInitiated) { () throws -> URL in
+      let dest = cachedURL(movie)
+      let fm = FileManager.default
+      if let size = try? dest.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+         size == movie.count {
+        return dest
+      }
+      try fm.createDirectory(at: dest.deletingLastPathComponent(),
+                             withIntermediateDirectories: true)
+      let partial = dest.appendingPathExtension("partial-\(UUID().uuidString)")
+      guard fm.createFile(atPath: partial.path, contents: nil) else {
+        throw CocoaError(.fileWriteUnknown)
+      }
+      do {
+        let handle = try FileHandle(forWritingTo: partial)
+        var offset = 0
+        while offset < movie.count {
+          try Task.checkCancellation()
+          let chunk = movie.read(offset: offset, count: min(4 << 20, movie.count - offset))
+          guard !chunk.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
+          try handle.write(contentsOf: chunk)
+          offset += chunk.count
+        }
+        try handle.synchronize()
+        try handle.close()
+        // Another task may have materialized the same fingerprint
+        // first; keep whichever complete file is already in place.
+        if let size = try? dest.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+           size == movie.count {
+          try? fm.removeItem(at: partial)
+        } else {
+          try? fm.removeItem(at: dest)
+          try fm.moveItem(at: partial, to: dest)
+        }
+      } catch {
+        try? fm.removeItem(at: partial)
+        throw error
+      }
+      prune(keeping: dest)
+      return dest
+    }
+    return try await withTaskCancellationHandler(
+      operation: { try await worker.value },
+      onCancel: { worker.cancel() })
+  }
+
+  /// Temp copies of multi-GB movies must not accumulate: drop other
+  /// cached virtual movies untouched for a week. The file just
+  /// materialized (and anything recently played) stays.
+  private static func prune(keeping dest: URL) {
+    let fm = FileManager.default
+    let folder = dest.deletingLastPathComponent()
+    guard let files = try? fm.contentsOfDirectory(
+      at: folder, includingPropertiesForKeys: [.contentModificationDateKey]) else { return }
+    let cutoff = Date().addingTimeInterval(-7 * 24 * 3600)
+    for file in files where file != dest {
+      let modified = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?
+        .contentModificationDate ?? .distantPast
+      if modified < cutoff { try? fm.removeItem(at: file) }
+    }
+  }
+}

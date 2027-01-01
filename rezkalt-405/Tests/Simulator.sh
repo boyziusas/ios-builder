@@ -106,6 +106,11 @@ for name in programme import imported badfile external compatible warm controls 
     fi
     [[ "$result" = PASS* ]] || status=1
 done
+# Belt and braces (run 12 reported SIMULATOR_EXIT=0 with mkv/avi
+# FAIL): any harvested result starting with FAIL fails the run,
+# even if a scene was added to the harvest list but not the report
+# list above.
+if grep -qs '^FAIL' "$dest"/*.txt; then status=1; fi
 echo "=== simulator diagnostics (harvested) ==="
 for f in "$dest"/*.txt; do
     [[ -e "$f" ]] || continue

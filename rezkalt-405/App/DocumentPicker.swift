@@ -462,14 +462,27 @@ extension Playback {
             self.indexing = 1
             let stream = Stream(url:url)
             self.containerStream = stream
-            self.armDeadline(seconds:18)
             if self.external, url.host == "127.0.0.1" {
+              self.armDeadline(seconds:18)
               self.prepareRelay()
             } else {
-              // Local playback via resource loader, not localhost HTTP
-              // (AVPlayer autoplay stall); containerStream keeps the
-              // HTTP URL for the AirPlay relay/embedded source.
-              let local = Stream(url: VirtualMovieLoader.register(movie))
+              // Local playback from a materialized temp file, not
+              // localhost HTTP and not the resource loader: both
+              // served every byte yet AVPlayerItem stayed unknown
+              // (autoplay stall, simulator run 12). containerStream
+              // keeps the HTTP URL for the AirPlay relay/embedded
+              // source. First materialization of a multi-GB movie
+              // is a streaming copy, so the deadline covers it;
+              // the fingerprint cache makes later plays instant.
+              self.armDeadline(seconds:240)
+              let local: Stream
+              if let file = try? await VirtualMovieFile.materialize(movie) {
+                local = Stream(url: file)
+              } else {
+                local = Stream(url: VirtualMovieLoader.register(movie))
+              }
+              guard !Task.isCancelled, self.serial == token, !self.closed else { return }
+              self.armDeadline(seconds:18)
               self.install(local,position:self.lastKnown,autoplay:self.wantsPlayback)
             }
             return

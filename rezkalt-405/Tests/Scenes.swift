@@ -142,10 +142,14 @@ enum SceneInput {
             http.mimeType == "video/mp4", body == indexed.read(offset:17,count:633) else { note("FAIL \(route) HTTP range");return }
           note("stage range ok")
           note("stage asset load")
-          // Local playback asset via resource loader (HTTP localhost
-          // autoplay stall); HTTP range above still asserts the relay.
-          let loaderURL = VirtualMovieLoader.register(indexed)
-          guard let asset = VirtualMovieLoader.asset(for: loaderURL) else { note("FAIL \(route) loader"); return }
+          // Local playback from the materialized temp file (HTTP
+          // localhost and resource loader both served all bytes yet
+          // AVPlayerItem stayed unknown, run 12); HTTP range above
+          // still asserts the AirPlay relay path.
+          let fileURL = try await Deadline.run(60) { try await VirtualMovieFile.materialize(indexed) }
+          let fileSize = (try? fileURL.resourceValues(forKeys:[.fileSizeKey]).fileSize) ?? -1
+          guard fileURL.isFileURL, fileSize == indexed.count else { note("FAIL \(route) materialize size=\(fileSize) count=\(indexed.count)"); return }
+          let asset = AVURLAsset(url: fileURL)
           let duration = try await Deadline.run(15) { try await asset.load(.duration).seconds }
           let audio = try await Deadline.run(15) { try await asset.loadTracks(withMediaType:.audio) }
           let video = try await Deadline.run(15) { try await asset.loadTracks(withMediaType:.video) }
@@ -170,7 +174,7 @@ enum SceneInput {
           func diag() -> String {
             let item = player.currentItem
             let ranges = (item?.loadedTimeRanges ?? []).map { "\($0.timeRangeValue.start.seconds)+\($0.timeRangeValue.duration.seconds)" }.joined(separator:",")
-            return "status=\(item?.status.rawValue ?? -1) error=\(String(describing:item?.error)) rate=\(player.rate) time=\(player.currentTime().seconds) likely=\(item?.isPlaybackLikelyToKeepUp ?? false) bufferEmpty=\(item?.isPlaybackBufferEmpty ?? true) ranges=[\(ranges)] server=[\(server.diagnosticLog)] loader=[\(VirtualMovieLoader.loader(for: loaderURL)?.diagnosticLog ?? "none")]"
+            return "status=\(item?.status.rawValue ?? -1) error=\(String(describing:item?.error)) rate=\(player.rate) time=\(player.currentTime().seconds) likely=\(item?.isPlaybackLikelyToKeepUp ?? false) bufferEmpty=\(item?.isPlaybackBufferEmpty ?? true) ranges=[\(ranges)] server=[\(server.diagnosticLog)] file=[\(fileURL.lastPathComponent) size=\(fileSize)]"
           }
           note("stage autoplay wait")
           // Diagnostics heartbeat on a dedicated GCD queue, not the
@@ -187,8 +191,8 @@ enum SceneInput {
           let diagTimer = DispatchSource.makeTimerSource(
             queue: DispatchQueue(label:"rezka.scene.diag", qos:.utility))
           diagTimer.schedule(deadline:.now()+1, repeating:1)
-          diagTimer.setEventHandler { [diagBox, server, loaderURL, stageDest] in
-            let text = "stage autoplay wait \(diagBox.heartbeat()) server=[\(server.diagnosticLog)] loader=[\(VirtualMovieLoader.loader(for: loaderURL)?.diagnosticLog ?? "none")]"
+          diagTimer.setEventHandler { [diagBox, server, fileURL, fileSize, stageDest] in
+            let text = "stage autoplay wait \(diagBox.heartbeat()) server=[\(server.diagnosticLog)] file=[\(fileURL.lastPathComponent) size=\(fileSize)]"
             try? text.write(to:stageDest, atomically:true, encoding:.utf8)
           }
           diagTimer.resume()

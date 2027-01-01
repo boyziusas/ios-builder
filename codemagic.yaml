@@ -1,10 +1,10 @@
-# RezkaLT 4.0.22 (143) unsigned IPA builds on Codemagic.
+# RezkaLT 4.0.23 (144) unsigned IPA builds on Codemagic.
 # Source layout matches the GitHub workflow: unzip the 4.0.4 source archive,
 # overlay the rezkalt-405/ tree, then build. Manual trigger only, so pushes
 # do not burn free build minutes.
 workflows:
   rezkalt-ios27:
-    name: RezkaLT 4.0.22 (143) iOS27 unsigned
+    name: RezkaLT 4.0.23 (144) iOS27 unsigned
     instance_type: mac_mini_m2
     max_build_duration: 40
     environment:
@@ -24,10 +24,10 @@ workflows:
           mkdir -p "$RUNNER_TEMP"
           bash Tools/build.sh
     artifacts:
-      - project/output/RezkaLT_4.0.22_143_iOS27_Unsigned.ipa
+      - project/output/RezkaLT_4.0.23_144_iOS27_Unsigned.ipa
 
   rezkalt-sdk26:
-    name: RezkaLT 4.0.22 (143) SDK26 unsigned
+    name: RezkaLT 4.0.23 (144) SDK26 unsigned
     instance_type: mac_mini_m2
     max_build_duration: 40
     environment:
@@ -58,20 +58,20 @@ workflows:
           if codesign -dv "$app" >/dev/null 2>&1; then codesign --remove-signature "$app"; fi
           test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = lt.matas.RezkaLT
           test "$(plutil -extract MinimumOSVersion raw "$app/Info.plist")" = 26.0
-          test "$(plutil -extract CFBundleVersion raw "$app/Info.plist")" = 143
+          test "$(plutil -extract CFBundleVersion raw "$app/Info.plist")" = 144
           test "$(plutil -extract DTSDKName raw "$app/Info.plist")" = "iphoneos$(xcrun --sdk iphoneos --show-sdk-version)"
           lipo "$app/RezkaLT" -verify_arch arm64
           if codesign -dv "$app" >/dev/null 2>&1; then exit 1; fi
-          dest="$PWD/RezkaLT_4.0.22_143_SDK26_Unsigned.ipa"
+          dest="$PWD/RezkaLT_4.0.23_144_SDK26_Unsigned.ipa"
           (cd "$tmp" && /usr/bin/zip -qry "$dest" Payload)
           python3 Tools/verify.py "$dest" --sdk26
           unzip -tq "$dest"
           shasum -a 256 "$dest"
     artifacts:
-      - compat/RezkaLT_4.0.22_143_SDK26_Unsigned.ipa
+      - compat/RezkaLT_4.0.23_144_SDK26_Unsigned.ipa
 
   rezkalt-simulator:
-    name: RezkaLT 4.0.22 (143) simulator scenes
+    name: RezkaLT 4.0.23 (144) simulator scenes
     instance_type: mac_mini_m2
     max_build_duration: 40
     environment:
@@ -85,10 +85,17 @@ workflows:
           cp -R rezkalt-405/. project/
       - name: Run iOS simulator scenes
         script: |
-          set -uo pipefail
+          set -u
           cd project
-          bash Tests/Simulator.sh 2>&1 | tee simulator.log
-          echo "SIMULATOR_EXIT=${PIPESTATUS[0]}" | tee -a simulator.log
+          # No PIPESTATUS: Codemagic macOS steps run zsh, where the
+          # bash PIPESTATUS array does not exist and run 12 reported
+          # SIMULATOR_EXIT=0 despite mkv/avi FAIL. Capture the code
+          # directly, print the log, and fail the step with it.
+          bash Tests/Simulator.sh > simulator.log 2>&1
+          code=$?
+          cat simulator.log
+          echo "SIMULATOR_EXIT=$code" | tee -a simulator.log
+          exit $code
     artifacts:
       - project/simulator.log
       - project/output/simulator/*.png
