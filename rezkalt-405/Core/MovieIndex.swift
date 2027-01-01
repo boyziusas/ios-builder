@@ -31,7 +31,7 @@ struct MovieIndex: Sendable {
     let size = UInt64(info.st_size)
     guard let fingerprint = Self.fingerprint(file, size: size) else { return nil }
     // Bump the format tag whenever sample ordering or the generated MP4 layout changes.
-    signature = [0x525A494458000003, size, fingerprint.0, fingerprint.1,
+    signature = [0x525A494458000004, size, fingerprint.0, fingerprint.1,
                  fingerprint.2, fingerprint.3, 0, 0]
     url = root.appendingPathComponent(
       "\(size)-\(String(fingerprint.0, radix: 16))-\(String(fingerprint.1, radix: 16)).rzidx")

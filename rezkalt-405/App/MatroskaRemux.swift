@@ -24,6 +24,8 @@ enum MatroskaRemux {
     var compressed = false
     var timescale = 1000
     var durationTS = 0
+    var startOffset = 0.0  // first presentation time, seconds
+    var presentationTS = 0  // max(ptsTS + duration) on normalized grid
     var cropTop = 0
     var cropBottom = 0
     var cropLeft = 0
@@ -372,7 +374,7 @@ enum MatroskaRemux {
     return value
   }
 
-  private static func esds(_ privateData: Data, video: Bool = false, esID: Int = 1) -> Data {
+  private static func esds(_ privateData: Data, video: Bool = false, esID: Int = 1, bitrate: Int = 0) -> Data {
     func descriptor(_ tag:UInt8,_ body:Data) -> Data {
       // Expanded 4-byte descriptor lengths, as ISO/ffmpeg write them;
       // compact lengths plus zero bitrates below left AVPlayer with
@@ -388,8 +390,11 @@ enum MatroskaRemux {
     var config = Data(video ? [0x20,0x11] : [0x40,0x15])
     config.append(Data(count:3))  // bufferSizeDB
     var rates = Data()
-    rates.appendU32(video ? 4_000_000 : 256_000)  // maxBitrate
-    rates.appendU32(video ? 2_000_000 : 128_000)  // avgBitrate
+    // Actual track bitrate for both, as reference files write;
+    // invented 256k/128k on a 36k mono track is another mismatch.
+    let rate = bitrate > 0 ? bitrate : (video ? 2_000_000 : 128_000)
+    rates.appendU32(UInt32(clamping: rate))  // maxBitrate
+    rates.appendU32(UInt32(clamping: rate))  // avgBitrate
     config.append(rates)
     config.append(descriptor(5,privateData))
     let stream = Data([UInt8((esID >> 8) & 0xFF), UInt8(esID & 0xFF), 0]) + descriptor(4,config) + descriptor(6,Data([2]))
@@ -481,7 +486,7 @@ enum MatroskaRemux {
       entry.appendU16(0x18)
       entry.appendU16(0xFFFF)
       if track.codec == "V_MPEG4/ISO/ASP" {
-        entry.append(esds(track.codecPrivate,video:true,esID:esID))
+        entry.append(esds(track.codecPrivate,video:true,esID:esID,bitrate:bitrate))
         entry.append(btrt(bitrate > 0 ? bitrate : 4_000_000, bitrate > 0 ? bitrate : 2_000_000))
         return box("mp4v",entry)
       }
@@ -554,7 +559,7 @@ enum MatroskaRemux {
       entry.appendU32(UInt32(track.sampleRate > 0 ? Int(track.sampleRate) : 48000) << 16)
       switch track.codec {
       case "A_AAC":
-        entry.append(esds(track.codecPrivate.isEmpty ? Data([0x11, 0x90]) : track.codecPrivate, esID: esID))
+        entry.append(esds(track.codecPrivate.isEmpty ? Data([0x11, 0x90]) : track.codecPrivate, esID: esID, bitrate: bitrate))
         entry.append(btrt(bitrate > 0 ? bitrate : 256_000, bitrate > 0 ? bitrate : 128_000))
         return box("mp4a", entry)
       case "A_AC3":
@@ -685,6 +690,7 @@ enum MatroskaRemux {
       guard track.sampleRate.isFinite, (0...384000).contains(track.sampleRate), 
             [track.width,track.height,track.displayWidth,track.displayHeight].allSatisfy({ (0...65535).contains($0) }),
             list.allSatisfy({ $0.pts.isFinite && $0.pts >= 0 && $0.pts <= 4_294_966 }) else { throw Issue.corrupt }
+      track.startOffset = list.map(\.pts).min() ?? 0
       track.timescale = track.type == 1 ? 90000
         : track.type == 2 ? Int(track.sampleRate > 0 ? track.sampleRate : 48000) : 1000
       for i in list.indices {
@@ -727,13 +733,18 @@ enum MatroskaRemux {
           list[i].dts = i * nominal
           list[i].duration = nominal
         }
-        // B-frame reorder / start offset: keep ctts non-negative.
-        var ptsShift = 0
-        for i in list.indices {
-          ptsShift = max(ptsShift, list[i].dts - list[i].ptsTS)
-        }
-        if ptsShift > 0 {
-          for i in list.indices { list[i].ptsTS += ptsShift }
+        // Normalize presentation to the decode grid: subtract the
+        // smallest ctts offset so min(ctts) == 0. Shifting pts up
+        // instead left a constant ctts (1890 at 90 kHz for a 21 ms
+        // start) AND an elst media_time of the same 1890 — the
+        // start offset counted twice, unlike reference files where
+        // ctts is absent and elst media_time is 0 with only the
+        // empty edit carrying the 21 ms. AVPlayerItem stayed
+        // unknown forever on that combination (run 13, file://).
+        // The empty edit below carries track.startOffset instead.
+        let cttsBase = list.map { $0.ptsTS - $0.dts }.min() ?? 0
+        if cttsBase != 0 {
+          for i in list.indices { list[i].ptsTS -= cttsBase }
         }
       } else {
         let sortedPTS = list.map(\.ptsTS).sorted()
@@ -755,10 +766,11 @@ enum MatroskaRemux {
         }
       }
       track.durationTS = list.map { $0.dts + $0.duration }.max() ?? 0
+      track.presentationTS = list.map { $0.ptsTS + $0.duration }.max() ?? track.durationTS
       chosen[index] = track
       trackSamples[index] = list
     }
-    let duration = chosen.map { Double($0.durationTS) / Double($0.timescale) }.max() ?? 0
+    let duration = chosen.map { $0.startOffset + Double($0.presentationTS) / Double($0.timescale) }.max() ?? 0
     guard duration.isFinite, duration > 0, duration < 4_294_967, chosen.allSatisfy({ $0.durationTS >= 0 && $0.durationTS <= Int(UInt32.max) }) else { throw Issue.corrupt }
 
     progress?(0.91)
@@ -822,8 +834,12 @@ enum MatroskaRemux {
         // presentation offset, then the media segment. Without edts
         // AVPlayer left the virtual-MP4 item unknown forever.
         let firstPTS = list.map(\.ptsTS).min() ?? 0
-        let startMs = Int((Double(firstPTS) * 1000 / Double(track.timescale)).rounded())
-        let segmentMs = max(0, Int((Double(track.durationTS - firstPTS) * 1000
+        // Empty edit carries the presentation start; media_time is
+        // the first presentation timestamp on the normalized grid
+        // (0 unless B-frame reorder pushes it out).
+        let startMs = Int((track.startOffset * 1000).rounded())
+        let presentationEnd = list.map { $0.ptsTS + $0.duration }.max() ?? track.durationTS
+        let segmentMs = max(0, Int((Double(presentationEnd - firstPTS) * 1000
           / Double(track.timescale)).rounded()))
         var elstBody = Data()
         if startMs > 0 {

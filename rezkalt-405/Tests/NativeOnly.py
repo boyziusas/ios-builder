@@ -193,8 +193,8 @@ print("PASS 4.0.16 mkv/avi main-actor player, GCD watchdog, stage diagnostics")
 # scene player mirrors real localIndex no-stall-wait playback.
 caption=(Path(__file__).resolve().parents[1]/"App/CaptionServer.swift").read_text()
 assert "isComplete: last" in caption and "func finish(_ client: NWConnection" in caption
-assert "automaticallyWaitsToMinimizeStalling = false" in scenes
-assert "playImmediately(atRate: 1)" in scenes and "deadline:.now()+180" in scenes
+assert "AVPlayerLayer(player:player)" in scenes  # 4.0.24: layer-attached, default waiting
+assert "player.play()" in scenes and "deadline:.now()+180" in scenes
 print("PASS 4.0.18 graceful FIN relay, no-stall-wait autoplay")
 # 4.0.18 round2: evidence — server request log + item diag in FAIL/watchdog
 assert "diagnosticLog" in caption and "logRequest" in caption
@@ -261,5 +261,19 @@ assert "VirtualMovieFile.materialize(indexed)" in scenes and "AVURLAsset(url: fi
 assert "grep -qs '^FAIL'" in sim
 cm=(Path(__file__).resolve().parents[2]/"stage/codemagic.yaml").read_text()
 assert "${PIPESTATUS" not in cm and "SIMULATOR_EXIT=$code" in cm and "exit $code" in cm
-assert "4.0.23 (144) simulator scenes" in cm
+assert "simulator scenes" in cm
 print("PASS 4.0.23 materialized temp-file local MKV/AVI, harness exit on FAIL")
+
+# 4.0.24: ctts normalized (min offset 0, no constant ctts + elst
+# media_time double-count), elst empty edit carries startOffset,
+# esds actual bitrate, cache tags bumped (MovieIndex 000004, layout
+# v5), scene player layer-attached with play(), GCD poll deadline,
+# mainTicks/isPlayable/timeControlStatus/errorLog diagnostics.
+assert "cttsBase" in remux and "track.startOffset" in remux
+assert "presentationTS" in remux and "bitrate: bitrate" in remux
+assert "0x525A494458000004" in (Path(__file__).resolve().parents[1]/"Core/MovieIndex.swift").read_text()
+assert 'layoutTag = "v5"' in loader
+assert "AVPlayerLayer(player:player)" in scenes and "player.play()" in scenes
+assert "mainTicks=" in scenes and "gcdDeadline" in scenes and "isPlayable" in scenes
+assert "4.0.24 (145) simulator scenes" in cm
+print("PASS 4.0.24 ctts/elst normalization, esds bitrate, scene layer+poll")

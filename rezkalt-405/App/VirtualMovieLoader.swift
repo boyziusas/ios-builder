@@ -142,7 +142,7 @@ final class VirtualMovieLoader: NSObject, AVAssetResourceLoaderDelegate, @unchec
 enum VirtualMovieFile {
   // Bump when the generated MP4 layout changes so a stale cached
   // file from an older remux is never reused.
-  private static let layoutTag = "v4"
+  private static let layoutTag = "v5"
 
   /// Content fingerprint of the virtual movie itself (size + FNV-1a
   /// over head/tail/interior probes of the assembled MP4, header

@@ -1,6 +1,7 @@
 import MediaPlayer
 import AVKit
 import SwiftUI
+import UIKit
 
 /// Lock-protected snapshot for the mkv/avi scene: the GCD diagnostics
 /// timer reads this (plus the server/loader logs) without touching the
@@ -14,6 +15,19 @@ private final class SceneDiagBox: @unchecked Sendable {
   func heartbeat() -> String {
     lock.lock(); ticks += 1; let tick = ticks; let snap = snapshot; lock.unlock()
     return "gcd=\(tick) snapshot=[\(snap)]"
+  }
+}
+
+private final class ScenePollState: @unchecked Sendable {
+  private let lock = NSLock()
+  private var count = 0
+  private var done = false
+  var ticks: Int { lock.lock(); defer { lock.unlock() }; return count }
+  func tick() -> Int { lock.lock(); count += 1; defer { lock.unlock() }; return count }
+  func finish() -> Bool {
+    lock.lock(); defer { lock.unlock() }
+    if done { return false }
+    done = true; return true
   }
 }
 
@@ -165,16 +179,25 @@ enum SceneInput {
             try? AVAudioSession.sharedInstance().setCategory(.playback,mode:.moviePlayback)
             try? AVAudioSession.sharedInstance().setActive(true)
             player.isMuted = true
-            player.automaticallyWaitsToMinimizeStalling = false
-            player.currentItem?.preferredForwardBufferDuration = 2
-            player.playImmediately(atRate: 1)
+            // Attach a layer like the real player: a bare AVPlayer
+            // with automaticallyWaitsToMinimizeStalling=false +
+            // playImmediately stayed status=unknown, time 0, for
+            // 180s in runs 10-13 (HTTP, loader and file:// alike),
+            // while UI-attached players in other scenes advance.
+            if let window = UIApplication.shared.connectedScenes
+              .compactMap({ $0 as? UIWindowScene }).first?.windows.first {
+              let layer = AVPlayerLayer(player:player)
+              layer.frame = window.bounds
+              window.layer.addSublayer(layer)
+            }
+            player.play()
             return player
           }
           defer { player.pause() }
           func diag() -> String {
             let item = player.currentItem
             let ranges = (item?.loadedTimeRanges ?? []).map { "\($0.timeRangeValue.start.seconds)+\($0.timeRangeValue.duration.seconds)" }.joined(separator:",")
-            return "status=\(item?.status.rawValue ?? -1) error=\(String(describing:item?.error)) rate=\(player.rate) time=\(player.currentTime().seconds) likely=\(item?.isPlaybackLikelyToKeepUp ?? false) bufferEmpty=\(item?.isPlaybackBufferEmpty ?? true) ranges=[\(ranges)] server=[\(server.diagnosticLog)] file=[\(fileURL.lastPathComponent) size=\(fileSize)]"
+            return "status=\(item?.status.rawValue ?? -1) error=\(String(describing:item?.error)) rate=\(player.rate) time=\(player.currentTime().seconds) likely=\(item?.isPlaybackLikelyToKeepUp ?? false) bufferEmpty=\(item?.isPlaybackBufferEmpty ?? true) ranges=[\(ranges)] playable=\(asset.isPlayable) readable=\(asset.isReadable) tcs=\(player.timeControlStatus.rawValue) wait=\(String(describing:player.reasonForWaitingToPlay)) errlog=\(item?.errorLog()?.events.map { "\($0.errorStatusCode):\($0.errorComment ?? "")" }.joined(separator:",") ?? "none") server=[\(server.diagnosticLog)] file=[\(fileURL.lastPathComponent) size=\(fileSize)]"
           }
           note("stage autoplay wait")
           // Diagnostics heartbeat on a dedicated GCD queue, not the
@@ -202,20 +225,30 @@ enum SceneInput {
           // currentTime()/loadedTimeRanges from the cooperative pool
           // can block on the player's internal lock. The continuation
           // resumes exactly once, on main.
+          // GCD deadline resumes the poll even if the main queue
+          // never fires its timer (run 13: watchdog at 180s, not
+          // the 10s poll bound — main ticks are in the snapshot
+          // now, so starvation vs player stall is distinguishable).
           let advanced = await withCheckedContinuation { (cont: CheckedContinuation<Bool, Never>) in
-            var ticks = 0
-            var done = false
+            let state = ScenePollState()
             let timer = DispatchSource.makeTimerSource(queue:.main)
             timer.schedule(deadline:.now()+0.1, repeating:0.1)
             timer.setEventHandler {
-              ticks += 1
-              diagBox.update(diag())
+              let ticks = state.tick()
+              diagBox.update("mainTicks=\(ticks) " + diag())
               let time = player.currentTime().seconds
-              if time > 0.1 || ticks >= 100 {
-                if !done { done = true; timer.cancel(); cont.resume(returning: time > 0.1) }
+              if time > 0.1 || ticks >= 150 {
+                if state.finish() { timer.cancel(); cont.resume(returning: time > 0.1) }
               }
             }
             timer.resume()
+            DispatchQueue.global(qos:.utility).asyncAfter(deadline:.now()+20) {
+              if state.finish() {
+                timer.cancel()
+                diagBox.update("mainTicks=\(state.ticks) gcdDeadline " + diag())
+                cont.resume(returning: player.currentTime().seconds > 0.1)
+              }
+            }
           }
           guard advanced else {
             note("FAIL \(route) autoplay \(diag())");return
