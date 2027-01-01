@@ -174,3 +174,11 @@ assert 'route+"-stage.txt"' in scenes and 'note("stage indexed")' in scenes
 assert "loadMediaSelectionGroup" in scenes and "Deadline.run(15) { try await asset.loadMediaSelectionGroup" in scenes
 assert "grep -qsE '^(PASS|FAIL)'" in sim
 print("PASS 4.0.14 mkv/avi stage file separate, harness waits PASS/FAIL, waits bounded")
+# 4.0.15 simulator final reporting: a missing optional stage file must
+# not abort the report (bare cat under set -e hid every scene after
+# programme), results are harvested per scene, timeouts are diagnosed.
+assert "harvest()" in sim and 'harvest "$name"' in sim
+assert "seq 1 240" in sim and "FAIL timeout $name" in sim
+assert "NOTE missing $info.txt" in sim and "FAIL missing $name result" in sim
+assert 'cat "$data/Documents/$name-stage.txt" 2>/dev/null; echo' not in sim
+print("PASS 4.0.15 simulator harvest, timeout diagnosis, final report survives missing stage")
